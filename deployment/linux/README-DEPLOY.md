@@ -11,7 +11,7 @@ assets/
 ├── configs/config.yaml          # 配置（需填数据库密码）
 ├── deployment/
 │   ├── mysql/init.sql           # 建库脚本（库已建过可跳过）
-│   ├── nginx/assets.conf        # Nginx：Assets 独立站点配置（conf.d/assets.conf）
+│   ├── nginx/assets.conf        # Nginx：Assets location 片段（snippets/assets.conf，被 cmdb.conf include）
 │   ├── smoketest.py             # 端到端连调脚本
 │   └── cleanup.sql              # 连调测试数据清理
 ├── start.sh                     # 前台启动脚本
@@ -36,14 +36,14 @@ assets/
 ├── index-xxxx.js             # Vite 扁平化产物（assetsDir: ''，无 assets/ 子目录）
 └── index-xxxx.css
 
-/etc/nginx/conf.d/assets.conf             # 从 deployment/nginx/assets.conf 复制（独立 server 配置）
-/etc/systemd/system/assetsd.service       # 从 assetsd.service 复制
-/var/log/nginx/assets.{access,error}.log  # Nginx 日志
+/etc/nginx/conf.d/cmdb.conf              # 系统入口 server（CMDB 仓库 nginx/cmdb.conf），含 CMDB location + include assets
+/etc/nginx/snippets/assets.conf          # 从 deployment/nginx/assets.conf 复制（Assets location 片段）
+/etc/systemd/system/assetsd.service      # 从 assetsd.service 复制
 ```
 
 > 前端源码不放在 `/opt/assets/`；构建在 `/tmp/assets-build` 临时目录完成，产物复制后删除。
-> Nginx 沿用服务器现有约定：每个项目一份独立的完整 server 配置，放 `conf.d/` 下、路径固定。
-> CMDB 用 `conf.d/cmdb.conf`（前端走 `/cmdb/` 子路径、不占默认站点，配置来自 CMDB 仓库 `deployment/nginx/cmdb.conf`），Assets 用 `conf.d/assets.conf`，两者对称。
+> Nginx：单 IP + 80 端口靠路径分流，`conf.d/cmdb.conf` 是系统入口 server（根路径给 nginx 欢迎页），
+> `http://192.168.4.19/cmdb/` → CMDB、`http://192.168.4.19/assets/` → Assets；Assets 只有 location 片段，被入口 include。
 
 ## 一、部署步骤
 
@@ -129,19 +129,30 @@ rm -rf /tmp/assets-build
 > 若服务器没有 yarn：Node 22 可用 `corepack enable && corepack prepare yarn@1.22.22 --activate`；
 > 或按系统方式安装 Yarn 1.x。`yarn install` 会生成 `yarn.lock`，把它提交回仓库即可锁定依赖版本。
 
-Nginx 沿用服务器现有约定：**每个项目一份独立的完整 server 配置**，放 `/etc/nginx/conf.d/` 下、路径固定。CMDB 用 `conf.d/cmdb.conf`（前端 `/cmdb/`、不占默认站点），Assets 用 `conf.d/assets.conf`（前端 `/assets/`、API `/api/`），两者对称、互不嵌套。
+Nginx 约定：单 IP（`192.168.4.19`）+ 80 端口靠**路径前缀**分流，一个 server 统一入口。CMDB 的 `conf.d/cmdb.conf` 是系统入口 server（根路径给 nginx 欢迎页），内含 CMDB 的 location，并 `include` Assets 的 location 片段。
 
-部署（一份文件）：
+**首次部署**（入口 server 由 CMDB 仓库维护，这里只放 Assets 片段）：
 
 ```bash
-sudo cp /opt/assets/deployment/nginx/assets.conf /etc/nginx/conf.d/assets.conf
-sudo vi /etc/nginx/conf.d/assets.conf        # 按下面的共存说明确认 listen / server_name
+# 1) 放 Assets 的 location 片段（本包提供）
+sudo mkdir -p /etc/nginx/snippets
+sudo cp /opt/assets/deployment/nginx/assets.conf /etc/nginx/snippets/assets.conf
+
+# 2) 放系统入口 server（CMDB 仓库 deployment/nginx/cmdb.conf，内含 include 上面这段）
+sudo cp <CMDB仓库>/deployment/nginx/cmdb.conf /etc/nginx/conf.d/cmdb.conf
 sudo nginx -t && sudo nginx -s reload
 ```
 
-**CMDB / Assets 对称**：两份配置都是 `listen 80` + `server_name _`，都不写 `default_server`；CMDB 走 `/cmdb/`、Assets 走 `/assets/`，根路径 `/` 交回 nginx 默认欢迎页。
+**以后 Assets 升级**：只替换自己的片段即可，入口 server 不用动：
 
-> 注意（同机同 80 端口时）：nginx 是先按 `listen` + `server_name` 选中一个 server、再在该 server 内匹配 location，并不会把 `/cmdb/` 和 `/assets/` 自动分流到两个 server。因此同机同端口部署时，需要给其中一份（或两份）配 `server_name` 域名靠域名区分，或把其中一份的 `listen` 改成独立端口（如 `8086`）。若分机部署则各听 80 互不干扰。配置模板本身保持对称，部署时按实际访问方式微调即可。
+```bash
+sudo cp /opt/assets/deployment/nginx/assets.conf /etc/nginx/snippets/assets.conf
+sudo nginx -t && sudo nginx -s reload
+```
+
+访问 `http://192.168.4.19/assets/`；CMDB 在 `http://192.168.4.19/cmdb/`。根路径 `/` 显示 nginx 默认欢迎页。
+
+> 为什么是片段：IP 直访无域名可区分，nginx 先按 `listen`+`server_name` 选 server、再在选中的 server 内匹配 location，两个独立 server 无法靠 `/cmdb/`、`/assets/` 分流。所以由入口 server 统一 include 各项目的 location 片段，新增项目同理加一行 include。入口 server 的 `root`（nginx 欢迎页目录）按系统实际调整（Debian/Ubuntu 多为 `/var/www/html`，RHEL/CentOS 多为 `/usr/share/nginx/html`）。
 
 核心路由（详见 `deployment/nginx/assets.conf`；Vite 已扁平化，无 `/assets/assets/` 双层路径）：
 

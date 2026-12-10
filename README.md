@@ -101,7 +101,7 @@ echo -n '你的明文密码' | ./assetsd -hash-password
 
 - 后端运行时与源码：`/opt/assets/`（包内 `assets/` 顶层目录解压到 `/opt/`）
 - 前端源码不落服务器：在 `/tmp/assets-build` 临时构建，产物复制到 `/opt/assets/web/`（`dist/*` 直接放这里）后删除临时目录；Vite `assetsDir: ''` 扁平化，产物是 `index.html` + `index-xxxx.js/css`，无 `assets/` 子目录
-- Nginx：沿用服务器现有约定——每个项目一份独立完整 server 配置放 `/etc/nginx/conf.d/`，路径固定、都不占默认站点；Assets 为 `/etc/nginx/conf.d/assets.conf`（`/assets/` 用 `alias /opt/assets/web/;`，`/api/` 反代 `127.0.0.1:8085`），CMDB 为 `/etc/nginx/conf.d/cmdb.conf`（前端 `/cmdb/`、反代 8089，配置在 CMDB 仓库 `deployment/nginx/cmdb.conf`）。根路径 `/` 交回 nginx 默认欢迎页；同机同 80 端口时靠 `server_name` 或独立端口区分，见配置顶部注释
+- Nginx：单 IP（`192.168.4.19`）+ 80 端口靠路径前缀分流，一个 server 统一入口。CMDB 仓库 `deployment/nginx/cmdb.conf` → `/etc/nginx/conf.d/cmdb.conf` 是系统入口 server（根路径给 nginx 欢迎页，含 CMDB `/cmdb/` location + 反代 8089），`include /etc/nginx/snippets/assets.conf`；Assets 仓库 `deployment/nginx/assets.conf` → `/etc/nginx/snippets/assets.conf` 只有 `/assets/`（`alias /opt/assets/web/`）与 `/api/`（反代 `127.0.0.1:8085`）两个 location。访问 `http://192.168.4.19/cmdb/` 与 `/assets/`；新增项目写自己的 location 片段后在入口加一行 include
 - 详见 `deployment/linux/README-DEPLOY.md` 与 `deployment/nginx/`
 
 ## 当前状态与待办
