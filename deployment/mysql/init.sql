@@ -1,0 +1,133 @@
+-- =============================================================
+-- 固定资产管理系统（Assets）数据库初始化脚本
+-- 目标库：MySQL 8.0+（规划部署于 192.168.4.100:3306）
+-- 建立日期：2026-12-10
+--
+-- 设计要点：
+--   1. 新系统从零配置：公司/分类/密级码值由首次部署者自行录入（下方示例均注释）
+--   2. 编号永久不变、不物理删除、报废只改状态
+--   3. 编号 = 公司码 + 分类码 + 序号 + 密级档位码（末两位）
+--   4. 03 档另设 secret_level（绝密/机密/秘密），建档锁定，不进编号
+--   5. 码值是抽象码不是名称，改名不影响编号；码值建档后锁定不可改
+-- =============================================================
+
+CREATE DATABASE IF NOT EXISTS `assets`
+  DEFAULT CHARACTER SET utf8mb4
+  DEFAULT COLLATE utf8mb4_0900_ai_ci;
+
+USE `assets`;
+
+-- 1. 公司码值表（编号第 1 段）
+CREATE TABLE `asset_company` (
+  `id`           BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `company_code` VARCHAR(8)   NOT NULL COMMENT '公司码，编号第1段（如 01-/02-/03-），建档后锁定不可改',
+  `company_name` VARCHAR(100) NOT NULL COMMENT '公司名称（权威源在 LDAP/HR，此处为同步副本）',
+  `code_locked`  TINYINT      NOT NULL DEFAULT 0 COMMENT '码值锁定标记：0未锁定可改 1已建档锁定不可改',
+  `created_at`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_company_code` (`company_code`),
+  UNIQUE KEY `uk_company_name` (`company_name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='公司码值表';
+
+-- 2. 资产分类码值表（编号第 2 段）
+CREATE TABLE `asset_category` (
+  `id`            BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `category_code` VARCHAR(8)   NOT NULL COMMENT '分类码，编号第2段（如 01 显示器 / 02 主机），建档后锁定不可改',
+  `category_name` VARCHAR(100) NOT NULL COMMENT '分类名称',
+  `parent_id`     BIGINT       DEFAULT NULL COMMENT '父分类ID，预留层级分类',
+  `code_locked`   TINYINT      NOT NULL DEFAULT 0 COMMENT '码值锁定标记',
+  `created_at`    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_category_code` (`category_code`),
+  UNIQUE KEY `uk_category_name` (`category_name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='资产分类码值表';
+
+-- 3. 密级档位码值表（编号第 4 段）
+--    注意：这四档是"使用环境/网络域分类"，不是法定密级（法定密级只有绝密/机密/秘密三级）
+CREATE TABLE `asset_grade` (
+  `id`                BIGINT      NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `grade_code`        VARCHAR(2)  NOT NULL COMMENT '密级档位码，编号末两位：00非涉密/01中间转换/02内部工作/03涉密资产',
+  `grade_name`        VARCHAR(50) NOT NULL COMMENT '档位名称',
+  `need_secret_level` TINYINT     NOT NULL DEFAULT 0 COMMENT '是否需填 secret_level：03档=1，其余=0',
+  `code_locked`       TINYINT     NOT NULL DEFAULT 0 COMMENT '码值锁定标记；档位语义一旦建档不可改',
+  `created_at`        DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`        DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_grade_code` (`grade_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='密级档位码值表（使用环境分类，非法定密级）';
+
+-- 4. 编号序号计数器（供 AssetCodeGenerator 使用，堵并发撞号）
+--    用法：事务内 SELECT next_seq ... FOR UPDATE 取本次序号，再 UPDATE next_seq = next_seq + 1，提交。
+--    报废不回收序号：记录不删，计数器只增不减。
+CREATE TABLE `asset_code_seq` (
+  `company_code`  VARCHAR(8) NOT NULL COMMENT '公司码',
+  `category_code` VARCHAR(8) NOT NULL COMMENT '分类码',
+  `next_seq`      INT        NOT NULL DEFAULT 1 COMMENT '下一个序号（1-9补零成01-09，10起不补）',
+  PRIMARY KEY (`company_code`, `category_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='编号序号计数器';
+
+-- 5. 资产主表
+CREATE TABLE `asset` (
+  `id`                 BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `asset_code`         VARCHAR(64)  NOT NULL COMMENT '固定资产编号=公司码+分类码+序号+密级档位码，建档后永久不变',
+  `company_code`       VARCHAR(8)   NOT NULL COMMENT '公司码（编号第1段）',
+  `category_code`      VARCHAR(8)   NOT NULL COMMENT '分类码（编号第2段）',
+  `seq_no`             INT          NOT NULL COMMENT '序号（编号第3段，存下来便于追溯）',
+  `grade_code`         VARCHAR(2)   NOT NULL COMMENT '密级档位码（编号第4段/末两位），建档后锁定不可改',
+  `secret_level`       VARCHAR(10)  DEFAULT NULL COMMENT '法定密级：绝密/机密/秘密；仅03档有值，建档锁定，不进编号',
+  `asset_name`         VARCHAR(200) NOT NULL COMMENT '资产名称',
+  `model`              VARCHAR(100) DEFAULT NULL COMMENT '型号',
+  `vendor`             VARCHAR(100) DEFAULT NULL COMMENT '厂商',
+  `responsible_person` VARCHAR(100) DEFAULT NULL COMMENT '责任人（保密标识三要素：密级+编号+责任人）',
+  `department`         VARCHAR(100) DEFAULT NULL COMMENT '所属部门',
+  `usage_status`       VARCHAR(20)  NOT NULL DEFAULT '在用' COMMENT '使用状态：在用/闲置/报废等；报废只改状态不删除',
+  `scrap_reason`       VARCHAR(500) DEFAULT NULL COMMENT '报废原因',
+  `scrap_date`         DATE         DEFAULT NULL COMMENT '报废日期',
+  `ip_address`         VARCHAR(64)  DEFAULT NULL COMMENT 'IP地址',
+  `mac_address`        VARCHAR(64)  DEFAULT NULL COMMENT 'MAC地址',
+  `serial_number`      VARCHAR(255) DEFAULT NULL COMMENT '设备序列号',
+  `location`           VARCHAR(200) DEFAULT NULL COMMENT '放置地点',
+  `remark`             VARCHAR(500) DEFAULT NULL COMMENT '备注；01中转机可记交换设施合规/审查情况',
+  `created_at`         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_asset_code` (`asset_code`),
+  KEY `idx_company_category` (`company_code`, `category_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='资产主表（编号永不删除）';
+
+-- =============================================================
+-- 种子数据：从零配置，以下仅为示例，按实际自行 INSERT
+-- =============================================================
+
+-- 公司码（第 1 段）：按真实公司填，名称从 LDAP/HR 同步
+-- INSERT INTO `asset_company` (`company_code`, `company_name`) VALUES
+--   ('01-', '示例公司A'),
+--   ('02-', '示例公司B');
+
+-- 资产分类码（第 2 段）：按实际分类填
+-- INSERT INTO `asset_category` (`category_code`, `category_name`) VALUES
+--   ('01', '显示器'),
+--   ('02', '主机'),
+--   ('03', '笔记本');
+
+-- 密级档位码（第 4 段）：00/01/02 三档语义已确认；03 名称待拍板
+-- INSERT INTO `asset_grade` (`grade_code`, `grade_name`, `need_secret_level`) VALUES
+--   ('00', '非涉密', 0),
+--   ('01', '中间转换', 0),
+--   ('02', '内部工作', 0),
+--   ('03', '涉密资产', 1);  -- ⚠️ 03 名称待用户与保密口确认后定死，建档后不可改
+
+-- =============================================================
+-- 可选：数据库层强制"编号永不删除"（落实业务铁律）
+-- 执行后任何 DELETE FROM asset 都会被拒绝；测试期可暂不执行本段。
+-- =============================================================
+-- DELIMITER //
+-- CREATE TRIGGER `trg_asset_no_delete`
+-- BEFORE DELETE ON `asset`
+-- FOR EACH ROW
+-- BEGIN
+--   SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '禁止删除资产记录，报废请改 usage_status';
+-- END//
+-- DELIMITER ;
