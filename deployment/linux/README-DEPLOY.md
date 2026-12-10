@@ -147,10 +147,12 @@ location ^~ /api/ {
 }
 
 location ^~ /assets/ {
-    alias /opt/assets/web/;                # dist/* 直接放在 /opt/assets/web/ 下
-    try_files $uri /assets/index.html;     # SPA history 路由 fallback
+    alias /opt/assets/web/;                         # dist/* 直接放在 /opt/assets/web/ 下
+    try_files $request_filename /assets/index.html; # SPA history 路由 fallback
 }
 ```
+
+**与 CMDB 的 `config/cmdb.conf` 对照（重要）**：共用 80 端口时把本片段 include 进 CMDB 的 server 块。反代部分与 CMDB 一致（`^~` 前缀、proxy_pass 无尾斜杠不重写、4 个 proxy 头、600/600/60 超时）。但有一处**不能照搬**：CMDB 前端在站点根 `/`、用 `root`，所以 `try_files $uri $uri/ /index.html` 正确；Assets 在 `/assets/` 子路径、dist 直接放 `/opt/assets/web/`，只能用 `alias`，而 alias 下 `$uri` 带 `/assets/` 前缀会被再次拼到 alias 路径后（nginx ticket 97），导致 JS/CSS 全部 404。因此这里用 `$request_filename`（nginx 按 alias 解析出的绝对路径）做静态文件检查，fallback 参数 `/assets/index.html` 是 URI、会重新走 location 匹配。
 
 访问 `http://<服务器IP>/assets/`。前端请求走同源 `/api/v1`，无需 CORS。
 若服务器上没有其它 80 端口站点，可改用 `deployment/nginx/assets.conf.example` 独立站点。
