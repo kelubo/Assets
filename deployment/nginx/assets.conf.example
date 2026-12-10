@@ -11,7 +11,7 @@ server {
     listen       80 default_server;
     server_name  _;
 
-    root  /opt/assets/web;
+    root  /opt/assets;          # 仅作默认 root；/assets/ 由 include 的 alias 接管
     index index.html;
 
     client_max_body_size 10m;

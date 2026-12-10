@@ -6,7 +6,7 @@
 ## 包内容
 
 ```
-assets-deploy/
+assets/
 ├── bin/assetsd                  # Linux 二进制（主程序）
 ├── configs/config.yaml          # 配置（需填数据库密码）
 ├── deployment/
@@ -15,7 +15,7 @@ assets-deploy/
 │   ├── nginx/assets.conf.example    # 独立站点完整示例
 │   ├── smoketest.py             # 端到端连调脚本
 │   └── cleanup.sql              # 连调测试数据清理
-├── web/                         # Vue3 前端源码（服务器上 yarn install && yarn build）
+├── web-src/                     # Vue3 前端源码（服务器上 yarn install && yarn build）
 ├── start.sh                     # 前台启动脚本
 ├── assetsd.service              # systemd 服务单元（可选）
 └── README-DEPLOY.md             # 本文件
@@ -23,17 +23,38 @@ assets-deploy/
 
 > 当前仅提供 Linux amd64（x86_64）包，包内二进制为静态编译（`CGO_ENABLED=0`），无 libc 依赖。ARM 包暂不提供。
 
+## 服务器目录总览
+
+```
+/opt/assets/                  # 后端运行时 + 源码（tar 解包到此）
+├── bin/assetsd               # 后端二进制
+├── configs/config.yaml       # 配置（含真实密码，禁止入库）
+├── deployment/               # 建库 / Nginx 配置 / 连调脚本
+├── web-src/                  # 前端源码（保留，便于重建）
+├── start.sh / assetsd.service
+└── README-DEPLOY.md
+
+/opt/assets/web/              # 前端构建产物（dist/* 直接放这里）
+├── index.html
+└── assets/                   # Vite 输出的 JS/CSS
+
+/etc/nginx/assets-locations.conf          # 从 deployment/nginx/ 复制
+/etc/systemd/system/assetsd.service       # 从 assetsd.service 复制
+/var/log/nginx/assets.{access,error}.log  # Nginx 日志
+```
+
 ## 一、部署步骤
 
 ### 1. 上传并解压
 
 ```bash
 tar -xzf assets-deploy-linux-amd64.tar.gz -C /opt/
-cd /opt/assets-deploy
+cd /opt/assets
 chmod +x bin/assetsd start.sh
 ```
 
-建议把目录挪到约定位置（如 `/opt/assets`），并与 systemd 单元里的路径一致。
+包内顶层目录就是 `assets/`，解压后直接得到 `/opt/assets/`，与 systemd 单元路径一致。
+旧的 `/opt/assets-deploy/` 可保留观察一段时间，确认新路径无误后再移除。
 
 ### 2. 改配置（必做）
 
@@ -90,11 +111,11 @@ sudo journalctl -u assetsd -f                  # 看日志
 前端源码随包提供，在服务器上编译（不需要在本地预编译）：
 
 ```bash
-cd /opt/assets-deploy/web
+cd /opt/assets/web-src
 yarn install
 yarn build
-mkdir -p /opt/assets/web/assets
-cp -r dist/* /opt/assets/web/assets/
+mkdir -p /opt/assets/web
+cp -r dist/* /opt/assets/web/
 ```
 
 > 若服务器没有 yarn：Node 22 可用 `corepack enable && corepack prepare yarn@1.22.22 --activate`；
@@ -103,7 +124,7 @@ cp -r dist/* /opt/assets/web/assets/
 Nginx 配置（与 CMDB 共用 80 端口时，把 locations 片段 include 到现有的 server 块里）：
 
 ```bash
-sudo cp /opt/assets-deploy/deployment/nginx/assets-locations.conf /etc/nginx/assets-locations.conf
+sudo cp /opt/assets/deployment/nginx/assets-locations.conf /etc/nginx/assets-locations.conf
 sudo vi /etc/nginx/conf.d/cmdb.conf        # 在 server { ... } 内加：include /etc/nginx/assets-locations.conf;
 sudo nginx -t && sudo nginx -s reload
 ```
@@ -120,7 +141,7 @@ location ^~ /api/ {
 }
 
 location ^~ /assets/ {
-    root /opt/assets/web;
+    alias /opt/assets/web/;                # dist/* 直接放在 /opt/assets/web/ 下
     try_files $uri /assets/index.html;     # SPA history 路由 fallback
 }
 ```
