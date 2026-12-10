@@ -17,7 +17,7 @@ assets-deploy/
 └── README-DEPLOY.md             # 本文件
 ```
 
-> amd64 包与 arm64 包结构相同，区别仅在 `bin/assetsd` 的编译架构。服务器是 x86_64 用 amd64，是 ARM 用 arm64。
+> 当前仅提供 Linux amd64（x86_64）包，包内二进制为静态编译（`CGO_ENABLED=0`），无 libc 依赖。ARM 包暂不提供。
 
 ## 一、部署步骤
 
