@@ -9,6 +9,8 @@
 --   3. 编号 = 公司码 + 分类码 + 序号 + 密级档位码（末两位）
 --   4. 03 档另设 secret_level（绝密/机密/秘密），建档锁定，不进编号
 --   5. 码值是抽象码不是名称，改名不影响编号；码值建档后锁定不可改
+--   6. IP/MAC/VLAN 等运行时网络配置属 CMDB 配置事实，资产台账不存副本
+--      （台账只记物的固有属性与权属：编号、分类、密级、序列号、位置、部门、状态）
 -- =============================================================
 
 CREATE DATABASE IF NOT EXISTS `assets`
@@ -85,10 +87,8 @@ CREATE TABLE `asset` (
   `usage_status`       VARCHAR(20)  NOT NULL DEFAULT '在用' COMMENT '使用状态：在用/闲置/报废等；报废只改状态不删除',
   `scrap_reason`       VARCHAR(500) DEFAULT NULL COMMENT '报废原因',
   `scrap_date`         DATE         DEFAULT NULL COMMENT '报废日期',
-  `ip_address`         VARCHAR(64)  DEFAULT NULL COMMENT 'IP地址',
-  `mac_address`        VARCHAR(64)  DEFAULT NULL COMMENT 'MAC地址',
-  `serial_number`      VARCHAR(255) DEFAULT NULL COMMENT '设备序列号',
-  `location`           VARCHAR(200) DEFAULT NULL COMMENT '放置地点',
+  `serial_number`      VARCHAR(255) DEFAULT NULL COMMENT '设备出厂序列号（固有标识，实物盘点核对用）',
+  `location`           VARCHAR(200) DEFAULT NULL COMMENT '物理放置地点（物的台账属性）',
   `remark`             VARCHAR(500) DEFAULT NULL COMMENT '备注；01中转机可记交换设施合规/审查情况',
   `created_at`         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at`         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
