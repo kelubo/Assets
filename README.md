@@ -100,7 +100,7 @@ echo -n '你的明文密码' | ./assetsd -hash-password
 ## 服务器路径约定
 
 - 后端运行时与源码：`/opt/assets/`（包内 `assets/` 顶层目录解压到 `/opt/`）
-- 前端源码：`/opt/assets/web-src/`，构建产物：`/opt/assets/web/`（`dist/*` 直接放这里）
+- 前端源码不落服务器：在 `/tmp/assets-build` 临时构建，产物复制到 `/opt/assets/web/`（`dist/*` 直接放这里）后删除临时目录
 - Nginx：`/etc/nginx/assets-locations.conf`，`/assets/` 用 `alias /opt/assets/web/;`，`/api/` 反代 `127.0.0.1:8085`
 - 详见 `deployment/linux/README-DEPLOY.md`
 
@@ -127,5 +127,5 @@ echo -n '你的明文密码' | ./assetsd -hash-password
   `deployment/smoketest.py` **27 通过 / 0 失败**，覆盖健康检查、登录、码值 CRUD、编号预演、
   00/03 档登记（03 档 `secret_level` 校验）、列表与中文状态过滤、报废、已引用码值拒删（409）。
   测试数据按 `deployment/cleanup.sql` 清理（资产禁删是业务铁律）。
-- 前端：源码就绪，未在本地编译；在服务器执行 `cd web && yarn install && yarn build`，
-  产物复制到 `/opt/assets/web/`，由 Nginx `/assets/`（alias）路由提供。
+- 前端：源码就绪，未在本地编译；在服务器临时目录执行 `yarn install && yarn build`，
+  产物复制到 `/opt/assets/web/` 后删除源码，由 Nginx `/assets/`（alias）路由提供。

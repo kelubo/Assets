@@ -1,7 +1,7 @@
 # Assets 固定资产管理系统 · Linux 部署包
 
 后端 API：Go 单二进制（纯静态，`CGO_ENABLED=0`，无 libc 依赖）。
-前端源码：Vue3 + Element Plus + Vite，随包提供，在服务器上编译。
+前端源码：Vue3 + Element Plus + Vite，仅存于 git 仓库；部署包不含源码，在服务器临时目录编译后只保留产物。
 
 ## 包内容
 
@@ -15,7 +15,6 @@ assets/
 │   ├── nginx/assets.conf.example    # 独立站点完整示例
 │   ├── smoketest.py             # 端到端连调脚本
 │   └── cleanup.sql              # 连调测试数据清理
-├── web-src/                     # Vue3 前端源码（服务器上 yarn install && yarn build）
 ├── start.sh                     # 前台启动脚本
 ├── assetsd.service              # systemd 服务单元（可选）
 └── README-DEPLOY.md             # 本文件
@@ -30,7 +29,6 @@ assets/
 ├── bin/assetsd               # 后端二进制
 ├── configs/config.yaml       # 配置（含真实密码，禁止入库）
 ├── deployment/               # 建库 / Nginx 配置 / 连调脚本
-├── web-src/                  # 前端源码（保留，便于重建）
 ├── start.sh / assetsd.service
 └── README-DEPLOY.md
 
@@ -42,6 +40,8 @@ assets/
 /etc/systemd/system/assetsd.service       # 从 assetsd.service 复制
 /var/log/nginx/assets.{access,error}.log  # Nginx 日志
 ```
+
+> 前端源码不放在 `/opt/assets/`；构建在 `/tmp/assets-build` 临时目录完成，产物复制后删除。
 
 ## 一、部署步骤
 
@@ -108,18 +108,24 @@ sudo journalctl -u assetsd -f                  # 看日志
 
 ## 二、前端构建与 Nginx
 
-前端源码随包提供，在服务器上编译（不需要在本地预编译）：
+前端源码只在 git 仓库，部署包不携带。在服务器的临时目录构建，产物复制到 `/opt/assets/web/` 后删除源码：
 
 ```bash
-cd /opt/assets/web-src
+# 服务器能读 GitHub 时：
+git clone git@github.com:kelubo/Assets.git /tmp/assets-build
+cd /tmp/assets-build/web
 yarn install
 yarn build
 mkdir -p /opt/assets/web
 cp -r dist/* /opt/assets/web/
+rm -rf /tmp/assets-build
+
+# 若服务器无 GitHub 读权限：把仓库 web/ 目录临时上传到 /tmp/assets-build/web，
+# 然后从上面的 yarn install 一步继续，构建完同样删除 /tmp/assets-build。
 ```
 
 > 若服务器没有 yarn：Node 22 可用 `corepack enable && corepack prepare yarn@1.22.22 --activate`；
-> 或按系统方式安装 Yarn 1.x。`yarn install` 会生成 `yarn.lock`，提交后即可锁定依赖版本。
+> 或按系统方式安装 Yarn 1.x。`yarn install` 会生成 `yarn.lock`，把它提交回仓库即可锁定依赖版本。
 
 Nginx 配置（与 CMDB 共用 80 端口时，把 locations 片段 include 到现有的 server 块里）：
 
