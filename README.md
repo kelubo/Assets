@@ -1,6 +1,6 @@
 # Assets 固定资产管理系统
 
-独立固定资产管理系统，从 CMDB 拆出的资产模块。Go 后端 + Vue3 前端（前端工程见 `web/`，待建）。
+独立固定资产管理系统，从 CMDB 拆出的资产模块。Go 后端 + Vue3 前端（前端工程见 `web/`，源码已就绪，在服务器上编译）。
 
 > 建库脚本：`deployment/mysql/init.sql`（5 张表，密级四档种子已启用）
 > 策划背景见 CMDB 仓库 `docs/固定资产系统拆分规划.md`
@@ -17,8 +17,12 @@ Assets/
 │   ├── config/           # YAML 配置
 │   └── store/            # MySQL 数据访问
 ├── configs/config.yaml   # 配置示例（含测试账号）
-├── deployment/mysql/     # 建库脚本
-├── web/                  # Vue3 前端（待建）
+├── deployment/
+│   ├── mysql/            # 建库脚本
+│   ├── linux/            # 后端部署包说明与服务单元
+│   └── nginx/            # /assets/ 静态路由 + /api/ 反代配置
+├── web/                  # Vue3 + Element Plus 前端源码（服务器 npm run build）
+│   └── src/              # 登录 / 码值管理 / 资产台账 / 报废
 └── go.mod
 ```
 
@@ -102,8 +106,8 @@ echo -n '你的明文密码' | ./assetsd -hash-password
 - [x] 资产登记 / 列表 / 报废
 - [x] 单元测试 + 编译验证
 - [x] 真机端到端连调（2026-12-10，27 项断言全通过）
-- [ ] `web/` Vue3 前端工程
-- [ ] Nginx 部署配置（`/assets/` 路径路由 + `/api` 反代）
+- [x] `web/` Vue3 前端工程（登录 / 码值 / 资产登记 / 列表 / 报废）
+- [x] Nginx 部署配置（`/assets/` 静态路由 + `/api/` 反代，见 `deployment/nginx/`）
 - [ ] 从 CMDB 迁移码值与资产数据（并行期后）
 - [ ] 建远程仓库（建议私有）
 
@@ -116,3 +120,5 @@ echo -n '你的明文密码' | ./assetsd -hash-password
   `deployment/smoketest.py` **27 通过 / 0 失败**，覆盖健康检查、登录、码值 CRUD、编号预演、
   00/03 档登记（03 档 `secret_level` 校验）、列表与中文状态过滤、报废、已引用码值拒删（409）。
   测试数据按 `deployment/cleanup.sql` 清理（资产禁删是业务铁律）。
+- 前端：源码就绪，未在本地编译；在服务器执行 `cd web && npm install && npm run build`，
+  产物复制到 `/opt/assets/web/assets/`，由 Nginx `/assets/` 路由提供。

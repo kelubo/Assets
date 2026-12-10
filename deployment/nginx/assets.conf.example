@@ -1,0 +1,29 @@
+# ============================================================
+# Assets 独立站点示例（仅当服务器上没有其它 80 端口站点时使用）
+# 若已有 CMDB 的 default_server，请改用 assets-locations.conf，
+# 把 locations include 到那个 server 块里，不要新建 listen 80 default_server。
+#
+# 用法：
+#   sudo cp assets.conf.example /etc/nginx/conf.d/assets.conf
+#   sudo nginx -t && sudo nginx -s reload
+# ============================================================
+server {
+    listen       80 default_server;
+    server_name  _;
+
+    root  /opt/assets/web;
+    index index.html;
+
+    client_max_body_size 10m;
+
+    access_log  /var/log/nginx/assets.access.log;
+    error_log   /var/log/nginx/assets.error.log;
+
+    include /etc/nginx/assets-locations.conf;
+
+    gzip on;
+    gzip_min_length 1k;
+    gzip_comp_level 5;
+    gzip_types text/plain text/css application/javascript application/json image/svg+xml;
+    gzip_vary on;
+}

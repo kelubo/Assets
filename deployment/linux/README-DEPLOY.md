@@ -1,6 +1,7 @@
-# Assets 后端 · Linux 部署包
+# Assets 固定资产管理系统 · Linux 部署包
 
-固定资产管理系统后端 API，Go 单二进制（纯静态，`CGO_ENABLED=0`，无 libc 依赖）。
+后端 API：Go 单二进制（纯静态，`CGO_ENABLED=0`，无 libc 依赖）。
+前端源码：Vue3 + Element Plus + Vite，随包提供，在服务器上编译。
 
 ## 包内容
 
@@ -10,8 +11,11 @@ assets-deploy/
 ├── configs/config.yaml          # 配置（需填数据库密码）
 ├── deployment/
 │   ├── mysql/init.sql           # 建库脚本（库已建过可跳过）
+│   ├── nginx/assets-locations.conf  # Nginx locations 片段（include 到现有 server 块）
+│   ├── nginx/assets.conf.example    # 独立站点完整示例
 │   ├── smoketest.py             # 端到端连调脚本
 │   └── cleanup.sql              # 连调测试数据清理
+├── web/                         # Vue3 前端源码（服务器上 npm install && npm run build）
 ├── start.sh                     # 前台启动脚本
 ├── assetsd.service              # systemd 服务单元（可选）
 └── README-DEPLOY.md             # 本文件
@@ -81,7 +85,48 @@ sudo systemctl status assetsd
 sudo journalctl -u assetsd -f                  # 看日志
 ```
 
-## 二、连调验证
+## 二、前端构建与 Nginx
+
+前端源码随包提供，在服务器上编译（不需要在本地预编译）：
+
+```bash
+cd /opt/assets-deploy/web
+npm install
+npm run build
+mkdir -p /opt/assets/web/assets
+cp -r dist/* /opt/assets/web/assets/
+```
+
+Nginx 配置（与 CMDB 共用 80 端口时，把 locations 片段 include 到现有的 server 块里）：
+
+```bash
+sudo cp /opt/assets-deploy/deployment/nginx/assets-locations.conf /etc/nginx/assets-locations.conf
+sudo vi /etc/nginx/conf.d/cmdb.conf        # 在 server { ... } 内加：include /etc/nginx/assets-locations.conf;
+sudo nginx -t && sudo nginx -s reload
+```
+
+核心路由（详见 `deployment/nginx/assets-locations.conf`）：
+
+```nginx
+location ^~ /api/ {
+    proxy_pass http://127.0.0.1:8085;      # 末尾不要加 /，保留 /api/v1 前缀
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+
+location ^~ /assets/ {
+    root /opt/assets/web;
+    try_files $uri /assets/index.html;     # SPA history 路由 fallback
+}
+```
+
+访问 `http://<服务器IP>/assets/`。前端请求走同源 `/api/v1`，无需 CORS。
+若服务器上没有其它 80 端口站点，可改用 `deployment/nginx/assets.conf.example` 独立站点。
+后端 8085 端口建议只监听 `127.0.0.1`，由 Nginx 统一入口。
+
+## 三、连调验证
 
 服务起来后，另一终端执行（需 Python 3）：
 
@@ -103,7 +148,7 @@ mysql -h 192.168.4.100 -u root -p < deployment/cleanup.sql
 
 > 资产业务铁律是"永不删除"，正常业务走报废改状态；连调测试数据不是真实资产，用 cleanup.sql 按测试码值精准清除，不经过 API。
 
-## 三、API 一览
+## 四、API 一览
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
@@ -122,20 +167,6 @@ mysql -h 192.168.4.100 -u root -p < deployment/cleanup.sql
 | POST | `/api/v1/code/preview` | 编号预演（不落库不占号） |
 
 除 health/auth 外均需 `Authorization: Bearer <token>`。
-
-## 四、防火墙 / Nginx
-
-后端默认 `8085`。若走 Nginx 统一入口：
-
-```nginx
-location /assets/ {
-    proxy_pass http://127.0.0.1:8085/;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-}
-```
-
-`proxy_pass` 结尾的 `/` 会去掉 `/assets/` 前缀，正好匹配后端的 `/api/v1/...`。
 
 ## 五、常见问题
 
