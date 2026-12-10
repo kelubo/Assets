@@ -15,7 +15,7 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    assetsDir: 'assets',
+    assetsDir: '',          // 产物扁平化到 dist 根：dist/index-xxxx.js，避免 /assets/assets/ 双层路径
     sourcemap: false
   }
 })

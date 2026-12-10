@@ -11,8 +11,8 @@ assets/
 ├── configs/config.yaml          # 配置（需填数据库密码）
 ├── deployment/
 │   ├── mysql/init.sql           # 建库脚本（库已建过可跳过）
-│   ├── nginx/assets-locations.conf  # Nginx locations 片段（include 到现有 server 块）
-│   ├── nginx/assets.conf.example    # 独立站点完整示例
+│   ├── nginx/assets.conf        # Nginx：Assets 专属 location 片段
+│   ├── nginx/portal.conf.example # Nginx：系统群统一入口（server 外壳，含 include）
 │   ├── smoketest.py             # 端到端连调脚本
 │   └── cleanup.sql              # 连调测试数据清理
 ├── start.sh                     # 前台启动脚本
@@ -34,14 +34,18 @@ assets/
 
 /opt/assets/web/              # 前端构建产物（dist/* 直接放这里）
 ├── index.html
-└── assets/                   # Vite 输出的 JS/CSS
+├── index-xxxx.js             # Vite 扁平化产物（assetsDir: ''，无 assets/ 子目录）
+└── index-xxxx.css
 
-/etc/nginx/assets-locations.conf          # 从 deployment/nginx/ 复制
+/etc/nginx/conf.d/portal.conf             # 唯一 default_server（从 portal.conf.example 改）
+/etc/nginx/snippets/assets.conf           # 从 deployment/nginx/assets.conf 复制
+/etc/nginx/snippets/cmdb.conf             # 从 CMDB 仓库 deployment/config/cmdb.conf 复制
 /etc/systemd/system/assetsd.service       # 从 assetsd.service 复制
-/var/log/nginx/assets.{access,error}.log  # Nginx 日志
+/var/log/nginx/portal.{access,error}.log  # Nginx 日志（统一入口）
 ```
 
 > 前端源码不放在 `/opt/assets/`；构建在 `/tmp/assets-build` 临时目录完成，产物复制后删除。
+> Nginx 采用"统一入口 + 每项目一个片段"：CMDB 与 Assets 各占一个 snippet 文件，由 `portal.conf` 的 server 块统一 include，互不嵌套。
 
 ## 一、部署步骤
 
@@ -127,17 +131,34 @@ rm -rf /tmp/assets-build
 > 若服务器没有 yarn：Node 22 可用 `corepack enable && corepack prepare yarn@1.22.22 --activate`；
 > 或按系统方式安装 Yarn 1.x。`yarn install` 会生成 `yarn.lock`，把它提交回仓库即可锁定依赖版本。
 
-Nginx 配置（与 CMDB 共用 80 端口时，把 locations 片段 include 到现有的 server 块里）：
+Nginx 采用「统一入口 + 每项目一个独立片段」：单 IP 80 端口只有一个 `default_server`，由 `portal.conf` 充当；CMDB、Assets 各自一个片段文件，由它统一 include。这样 CMDB 不再占默认站点，根路径 `/` 留给未来门户，新增系统只需加一行 include。
+
+首次部署（三个文件）：
 
 ```bash
-sudo cp /opt/assets/deployment/nginx/assets-locations.conf /etc/nginx/assets-locations.conf
-sudo vi /etc/nginx/conf.d/cmdb.conf        # 在 server { ... } 内加：include /etc/nginx/assets-locations.conf;
+sudo mkdir -p /etc/nginx/snippets
+sudo cp /opt/assets/deployment/nginx/portal.conf.example /etc/nginx/conf.d/portal.conf
+sudo cp /opt/assets/deployment/nginx/assets.conf /etc/nginx/snippets/assets.conf
+# CMDB 片段来自 CMDB 仓库：D:/Git/Projects/CMDB/deployment/config/cmdb.conf
+sudo cp <cmdb.conf> /etc/nginx/snippets/cmdb.conf
 sudo nginx -t && sudo nginx -s reload
 ```
 
-核心路由（详见 `deployment/nginx/assets-locations.conf`）：
+以后 Assets 升级只换自己的片段即可，不用动 `portal.conf`：
+
+```bash
+sudo cp /opt/assets/deployment/nginx/assets.conf /etc/nginx/snippets/assets.conf
+sudo nginx -t && sudo nginx -s reload
+```
+
+核心路由（详见 `deployment/nginx/assets.conf`；Vite 已扁平化，无 `/assets/assets/` 双层路径）：
 
 ```nginx
+location ^~ /assets/ {
+    alias /opt/assets/web/;
+    try_files $request_filename /assets/index.html;   # 静态文件用 $request_filename；SPA fallback
+}
+
 location ^~ /api/ {
     proxy_pass http://127.0.0.1:8085;      # 末尾不要加 /，保留 /api/v1 前缀
     proxy_set_header Host $host;
@@ -145,17 +166,14 @@ location ^~ /api/ {
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
 }
-
-location ^~ /assets/ {
-    alias /opt/assets/web/;                         # dist/* 直接放在 /opt/assets/web/ 下
-    try_files $request_filename /assets/index.html; # SPA history 路由 fallback
-}
 ```
 
-**与 CMDB 的 `config/cmdb.conf` 对照（重要）**：共用 80 端口时把本片段 include 进 CMDB 的 server 块。反代部分与 CMDB 一致（`^~` 前缀、proxy_pass 无尾斜杠不重写、4 个 proxy 头、600/600/60 超时）。但有一处**不能照搬**：CMDB 前端在站点根 `/`、用 `root`，所以 `try_files $uri $uri/ /index.html` 正确；Assets 在 `/assets/` 子路径、dist 直接放 `/opt/assets/web/`，只能用 `alias`，而 alias 下 `$uri` 带 `/assets/` 前缀会被再次拼到 alias 路径后（nginx ticket 97），导致 JS/CSS 全部 404。因此这里用 `$request_filename`（nginx 按 alias 解析出的绝对路径）做静态文件检查，fallback 参数 `/assets/index.html` 是 URI、会重新走 location 匹配。
+**两个必须注意的点**（参考 CMDB 旧配置时最容易踩）：
 
-访问 `http://<服务器IP>/assets/`。前端请求走同源 `/api/v1`，无需 CORS。
-若服务器上没有其它 80 端口站点，可改用 `deployment/nginx/assets.conf.example` 独立站点。
+1. **alias 下不能用 `$uri`**：CMDB 旧配置前端在根 `/`、用 `root`，`try_files $uri $uri/ /index.html` 正确；Assets 在 `/assets/` 子路径只能用 `alias`，`$uri` 带 `/assets/` 前缀会被再次拼到 alias 路径后（nginx ticket 97），导致 JS/CSS 全部 404。所以用 `$request_filename`，fallback 参数 `/assets/index.html` 是 URI、会重新走 location 匹配。
+2. **CMDB 迁到 `/cmdb/` 后不能照搬旧配置**：CMDB 是 hash 路由、`publicPath: './'`，前端不用改代码；但 Nginx 要从"站点根 + `location ~* \.(js|css)$` 全局正则缓存"改成"片段 + `^~ /cmdb/static/` 单独缓存"，否则 `/cmdb/` 下的静态资源会被 API 反代抢走。见 CMDB 仓库的 `deployment/config/cmdb.conf`。
+
+访问 `http://<服务器IP>/assets/`（CMDB 在 `/cmdb/`）。前端请求走同源 `/api/v1`，无需 CORS。
 后端 8085 端口建议只监听 `127.0.0.1`，由 Nginx 统一入口。
 
 ## 三、连调验证
