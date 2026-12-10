@@ -25,7 +25,7 @@ assets/
 ## 服务器目录总览
 
 ```
-/opt/assets/                  # 后端运行时 + 源码（tar 解包到此）
+/opt/assets/                  # 后端运行时（tar 解包到此）
 ├── bin/assetsd               # 后端二进制
 ├── configs/config.yaml       # 配置（含真实密码，禁止入库）
 ├── deployment/               # 建库 / Nginx 配置 / 连调脚本
