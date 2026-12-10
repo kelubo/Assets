@@ -11,8 +11,7 @@ assets/
 ├── configs/config.yaml          # 配置（需填数据库密码）
 ├── deployment/
 │   ├── mysql/init.sql           # 建库脚本（库已建过可跳过）
-│   ├── nginx/assets.conf        # Nginx：Assets 专属 location 片段
-│   ├── nginx/portal.conf.example # Nginx：系统群统一入口（server 外壳，含 include）
+│   ├── nginx/assets.conf        # Nginx：Assets 独立站点配置（conf.d/assets.conf）
 │   ├── smoketest.py             # 端到端连调脚本
 │   └── cleanup.sql              # 连调测试数据清理
 ├── start.sh                     # 前台启动脚本
@@ -37,15 +36,14 @@ assets/
 ├── index-xxxx.js             # Vite 扁平化产物（assetsDir: ''，无 assets/ 子目录）
 └── index-xxxx.css
 
-/etc/nginx/conf.d/portal.conf             # 唯一 default_server（从 portal.conf.example 改）
-/etc/nginx/snippets/assets.conf           # 从 deployment/nginx/assets.conf 复制
-/etc/nginx/snippets/cmdb.conf             # 从 CMDB 仓库 deployment/config/cmdb.conf 复制
+/etc/nginx/conf.d/assets.conf             # 从 deployment/nginx/assets.conf 复制（独立 server 配置）
 /etc/systemd/system/assetsd.service       # 从 assetsd.service 复制
-/var/log/nginx/portal.{access,error}.log  # Nginx 日志（统一入口）
+/var/log/nginx/assets.{access,error}.log  # Nginx 日志
 ```
 
 > 前端源码不放在 `/opt/assets/`；构建在 `/tmp/assets-build` 临时目录完成，产物复制后删除。
-> Nginx 采用"统一入口 + 每项目一个片段"：CMDB 与 Assets 各占一个 snippet 文件，由 `portal.conf` 的 server 块统一 include，互不嵌套。
+> Nginx 沿用服务器现有约定：每个项目一份独立的完整 server 配置，放 `conf.d/` 下、路径固定。
+> CMDB 的 `conf.d/cmdb.conf` 保持现状（80 default_server、站点根 `/`），不要改动。Assets 见下文共存说明。
 
 ## 一、部署步骤
 
@@ -131,25 +129,22 @@ rm -rf /tmp/assets-build
 > 若服务器没有 yarn：Node 22 可用 `corepack enable && corepack prepare yarn@1.22.22 --activate`；
 > 或按系统方式安装 Yarn 1.x。`yarn install` 会生成 `yarn.lock`，把它提交回仓库即可锁定依赖版本。
 
-Nginx 采用「统一入口 + 每项目一个独立片段」：单 IP 80 端口只有一个 `default_server`，由 `portal.conf` 充当；CMDB、Assets 各自一个片段文件，由它统一 include。这样 CMDB 不再占默认站点，根路径 `/` 留给未来门户，新增系统只需加一行 include。
+Nginx 沿用服务器现有约定：**每个项目一份独立的完整 server 配置**，放 `/etc/nginx/conf.d/` 下、路径固定。CMDB 的 `conf.d/cmdb.conf` 保持现状不要动；Assets 用自己这一份 `assets.conf`。
 
-首次部署（三个文件）：
+部署（一份文件）：
 
 ```bash
-sudo mkdir -p /etc/nginx/snippets
-sudo cp /opt/assets/deployment/nginx/portal.conf.example /etc/nginx/conf.d/portal.conf
-sudo cp /opt/assets/deployment/nginx/assets.conf /etc/nginx/snippets/assets.conf
-# CMDB 片段来自 CMDB 仓库：D:/Git/Projects/CMDB/deployment/config/cmdb.conf
-sudo cp <cmdb.conf> /etc/nginx/snippets/cmdb.conf
+sudo cp /opt/assets/deployment/nginx/assets.conf /etc/nginx/conf.d/assets.conf
+sudo vi /etc/nginx/conf.d/assets.conf        # 按下面的共存说明确认 listen / server_name
 sudo nginx -t && sudo nginx -s reload
 ```
 
-以后 Assets 升级只换自己的片段即可，不用动 `portal.conf`：
+**与 CMDB 共存**：CMDB 的 `cmdb.conf` 是 `listen 80 default_server`、前端占站点根 `/`。两个 server 不能同时监听 80 且都是 default_server，而 `assets.conf` 按独立站点模板给的是 `listen 80`（非 default_server）。同机部署时**二选一**（文件顶部注释也写了）：
 
-```bash
-sudo cp /opt/assets/deployment/nginx/assets.conf /etc/nginx/snippets/assets.conf
-sudo nginx -t && sudo nginx -s reload
-```
+1. 给 Assets 配 `server_name`（如 `assets.vhengdata.com`），靠域名区分；或
+2. 把 `listen` 改成独立端口（如 `8086`），用 `http://<IP>:8086/assets/` 访问。
+
+若 Assets 单独部署在另一台机器，`listen 80` 保持不动即可。以后升级只替换这一份 `assets.conf`，与 CMDB 互不影响。
 
 核心路由（详见 `deployment/nginx/assets.conf`；Vite 已扁平化，无 `/assets/assets/` 双层路径）：
 
@@ -168,13 +163,12 @@ location ^~ /api/ {
 }
 ```
 
-**两个必须注意的点**（参考 CMDB 旧配置时最容易踩）：
+**一个必须注意的点**（照搬 CMDB 配置时最容易踩）：
 
-1. **alias 下不能用 `$uri`**：CMDB 旧配置前端在根 `/`、用 `root`，`try_files $uri $uri/ /index.html` 正确；Assets 在 `/assets/` 子路径只能用 `alias`，`$uri` 带 `/assets/` 前缀会被再次拼到 alias 路径后（nginx ticket 97），导致 JS/CSS 全部 404。所以用 `$request_filename`，fallback 参数 `/assets/index.html` 是 URI、会重新走 location 匹配。
-2. **CMDB 迁到 `/cmdb/` 后不能照搬旧配置**：CMDB 是 hash 路由、`publicPath: './'`，前端不用改代码；但 Nginx 要从"站点根 + `location ~* \.(js|css)$` 全局正则缓存"改成"片段 + `^~ /cmdb/static/` 单独缓存"，否则 `/cmdb/` 下的静态资源会被 API 反代抢走。见 CMDB 仓库的 `deployment/config/cmdb.conf`。
+- **alias 下不能用 `$uri`**：CMDB 前端在站点根 `/`、用 `root`，`try_files $uri $uri/ /index.html` 正确；Assets 在 `/assets/` 子路径只能用 `alias`，`$uri` 带 `/assets/` 前缀会被再次拼到 alias 路径后（nginx ticket 97），导致 JS/CSS 全部 404。所以用 `$request_filename`，fallback 参数 `/assets/index.html` 是 URI、会重新走 location 匹配。
 
-访问 `http://<服务器IP>/assets/`（CMDB 在 `/cmdb/`）。前端请求走同源 `/api/v1`，无需 CORS。
-后端 8085 端口建议只监听 `127.0.0.1`，由 Nginx 统一入口。
+访问 `http://<服务器IP>/assets/`（若配了独立端口则加 `:8086`；CMDB 仍在站点根 `/`）。前端请求走同源 `/api/v1`，无需 CORS。
+后端 8085 端口建议只监听 `127.0.0.1`，由 Nginx 反代。
 
 ## 三、连调验证
 

@@ -101,7 +101,7 @@ echo -n '你的明文密码' | ./assetsd -hash-password
 
 - 后端运行时与源码：`/opt/assets/`（包内 `assets/` 顶层目录解压到 `/opt/`）
 - 前端源码不落服务器：在 `/tmp/assets-build` 临时构建，产物复制到 `/opt/assets/web/`（`dist/*` 直接放这里）后删除临时目录；Vite `assetsDir: ''` 扁平化，产物是 `index.html` + `index-xxxx.js/css`，无 `assets/` 子目录
-- Nginx：统一入口 `/etc/nginx/conf.d/portal.conf`（唯一 default_server）+ 每项目一个片段；Assets 片段 `/etc/nginx/snippets/assets.conf`（`/assets/` 用 `alias /opt/assets/web/;`，`/api/` 反代 `127.0.0.1:8085`），CMDB 片段 `/etc/nginx/snippets/cmdb.conf`（迁到 `/cmdb/`），根路径 `/` 留给未来门户
+- Nginx：沿用服务器现有约定——每个项目一份独立完整 server 配置放 `/etc/nginx/conf.d/`，路径固定；Assets 为 `/etc/nginx/conf.d/assets.conf`（`/assets/` 用 `alias /opt/assets/web/;`，`/api/` 反代 `127.0.0.1:8085`）。CMDB 的 `conf.d/cmdb.conf` 保持现状（80 default_server、站点根 `/`）不要动；同机 80 端口共存时给 Assets 配 `server_name` 或改用独立端口，见配置顶部注释
 - 详见 `deployment/linux/README-DEPLOY.md` 与 `deployment/nginx/`
 
 ## 当前状态与待办
@@ -114,7 +114,7 @@ echo -n '你的明文密码' | ./assetsd -hash-password
 - [x] 单元测试 + 编译验证
 - [x] 真机端到端连调（2026-12-10，27 项断言全通过）
 - [x] `web/` Vue3 前端工程（登录 / 码值 / 资产登记 / 列表 / 报废）
-- [x] Nginx 部署配置（统一入口 `portal.conf` + 每项目一个片段：`assets.conf` / `cmdb.conf`；Vite 产物扁平化）
+- [x] Nginx 部署配置（独立站点 `assets.conf`，与 CMDB 各一份 conf.d 配置；Vite 产物扁平化）
 - [ ] 从 CMDB 迁移码值与资产数据（并行期后）
 - [x] 远程仓库 `git@github.com:kelubo/Assets.git`（origin/main，私有）
 
