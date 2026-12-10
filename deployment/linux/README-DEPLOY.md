@@ -1,0 +1,140 @@
+# Assets 后端 · Linux 部署包
+
+固定资产管理系统后端 API，Go 单二进制（纯静态，`CGO_ENABLED=0`，无 libc 依赖）。
+
+## 包内容
+
+```
+assets-deploy/
+├── bin/assetsd                  # Linux 二进制（主程序）
+├── configs/config.yaml          # 配置（需填数据库密码）
+├── deployment/
+│   ├── mysql/init.sql           # 建库脚本（库已建过可跳过）
+│   ├── smoketest.py             # 端到端连调脚本
+│   └── cleanup.sql              # 连调测试数据清理
+├── start.sh                     # 前台启动脚本
+├── assetsd.service              # systemd 服务单元（可选）
+└── README-DEPLOY.md             # 本文件
+```
+
+> amd64 包与 arm64 包结构相同，区别仅在 `bin/assetsd` 的编译架构。服务器是 x86_64 用 amd64，是 ARM 用 arm64。
+
+## 一、部署步骤
+
+### 1. 上传并解压
+
+```bash
+tar -xzf assets-deploy-linux-amd64.tar.gz -C /opt/
+cd /opt/assets-deploy
+chmod +x bin/assetsd start.sh
+```
+
+建议把目录挪到约定位置（如 `/opt/assets`），并与 systemd 单元里的路径一致。
+
+### 2. 改配置（必做）
+
+```bash
+vi configs/config.yaml
+```
+
+必须改的两处：
+
+- **数据库密码**：`dsn` 里的 `CHANGE_ME` 换成真实 MySQL 密码
+  ```
+  dsn: "root:真实密码@tcp(192.168.4.100:3306)/assets?charset=utf8mb4&parseTime=True&loc=Local"
+  ```
+- **测试账号密码哈希**：`password_hash` 目前是连调用测试哈希，正式使用必须换。
+  生成新哈希（明文从标准输入喂进去）：
+  ```bash
+  echo -n '你的新密码' | ./bin/assetsd -hash-password
+  ```
+  把输出整串替换到 `password_hash`。
+
+`listen` 默认 `0.0.0.0:8085`，若前端用 Nginx 反代且只在本机，可改回 `127.0.0.1:8085` 更安全。
+
+### 3. 建库（若已建好可跳过）
+
+数据库已在 `192.168.4.100` 建好并验证通过的，跳过此步。否则：
+
+```bash
+mysql -h 192.168.4.100 -u root -p < deployment/mysql/init.sql
+```
+
+### 4. 启动
+
+前台（先看日志）：
+
+```bash
+./start.sh
+```
+
+看到 `Assets 启动完成` 即成功。按 `Ctrl+C` 停止。
+
+后台（systemd，推荐）：
+
+```bash
+sudo cp assetsd.service /etc/systemd/system/
+sudo vi /etc/systemd/system/assetsd.service   # 确认 WorkingDirectory/ExecStart 路径
+sudo systemctl daemon-reload
+sudo systemctl enable --now assetsd
+sudo systemctl status assetsd
+sudo journalctl -u assetsd -f                  # 看日志
+```
+
+## 二、连调验证
+
+服务起来后，另一终端执行（需 Python 3）：
+
+```bash
+python3 deployment/smoketest.py --base http://127.0.0.1:8085
+```
+
+脚本跑：健康检查 → 登录 → 码值 CRUD → 编号预演 → 登记 00 档和 03 档资产 → 列表/过滤 → 报废 → 引用拒删，约 20 项断言。测试哈希对应口令为 `Admin@123456`（脚本内已用字节拼接写入，直接跑即可）——连调专用，验证完按第 2 步改掉。
+
+测试写入用专用码值 `99-` / `99`，连调后清理：
+
+```bash
+mysql -h 192.168.4.100 -u root -p < deployment/cleanup.sql
+```
+
+> 资产业务铁律是"永不删除"，正常业务走报废改状态；连调测试数据不是真实资产，用 cleanup.sql 按测试码值精准清除，不经过 API。
+
+## 三、API 一览
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/v1/health` | 健康检查 |
+| GET | `/api/v1/auth/status` | 认证状态 |
+| POST | `/api/v1/auth/login` | 登录（`username`/`password`）→ 返回 token |
+| POST | `/api/v1/auth/logout` | 登出 |
+| GET | `/api/v1/auth/me` | 当前用户 |
+| GET/POST | `/api/v1/companies` | 公司码值列表/新增 |
+| PUT/DELETE | `/api/v1/companies/{id}` | 公司改名/删除 |
+| GET/POST | `/api/v1/categories` | 分类码值列表/新增 |
+| PUT/DELETE | `/api/v1/categories/{id}` | 分类改名/删除 |
+| GET | `/api/v1/grades` | 密级四档（只读） |
+| GET/POST | `/api/v1/assets` | 资产列表（可 `?status=报废`）/登记 |
+| POST | `/api/v1/assets/{id}/scrap` | 报废（只改状态） |
+| POST | `/api/v1/code/preview` | 编号预演（不落库不占号） |
+
+除 health/auth 外均需 `Authorization: Bearer <token>`。
+
+## 四、防火墙 / Nginx
+
+后端默认 `8085`。若走 Nginx 统一入口：
+
+```nginx
+location /assets/ {
+    proxy_pass http://127.0.0.1:8085/;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+}
+```
+
+`proxy_pass` 结尾的 `/` 会去掉 `/assets/` 前缀，正好匹配后端的 `/api/v1/...`。
+
+## 五、常见问题
+
+- **启动报"连接数据库失败"**：检查 DSN 密码、4.100 是否可达、`assets` 库是否存在。
+- **登录 401**：确认 `password_hash` 与口令匹配（用 `-hash-password` 重新生成）。
+- **跨域**：前端另域名访问时在 Nginx 层加 CORS 头，或前后端同域走路径路由。

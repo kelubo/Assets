@@ -1,0 +1,29 @@
+# Assets 后端配置模板
+# 部署：cp config.yaml.example config.yaml，改下面标 [改] 的地方。
+# config.yaml 含数据库密码，已加入 .gitignore，不会进仓库。
+server:
+  listen: "0.0.0.0:8085"   # [改] Linux 服务器需对 Nginx/局域网开放，用 0.0.0.0
+
+mysql:
+  # [改] 把 CHANGE_ME 换成真实 MySQL 密码；主机/库名按实际调整
+  dsn: "root:CHANGE_ME@tcp(192.168.4.100:3306)/assets?charset=utf8mb4&parseTime=True&loc=Local"
+  max_open_conns: 10
+  max_idle_conns: 5
+  conn_max_lifetime_minutes: 30
+
+auth:
+  # local = 本地账号校验；ldap = 预留（IAM 阶段 A 落地后实现，当前不可用）
+  provider: "local"
+  session_ttl_hours: 12
+  users:
+    - username: "admin"
+      # [改] 用 ./assetsd -hash-password 生成哈希后替换。下方为连调用测试哈希。
+      password_hash: "pbkdf2_sha256$210000$W4r39qPrAI/GKsXxSFaNYA$xOuohb7tuarE1zCMmgy5kdMdoV4PWHzr7zlE5B12RYY"
+  ldap:
+    enabled: false
+    host: ""
+    port: 389
+    base_dn: "dc=vhengdata,dc=com"
+    bind_dn: ""
+    bind_password: ""
+    user_filter: "(uid=%s)"
