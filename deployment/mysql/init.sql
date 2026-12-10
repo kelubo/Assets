@@ -50,7 +50,7 @@ CREATE TABLE `asset_category` (
 --    注意：这四档是"使用环境/网络域分类"，不是法定密级（法定密级只有绝密/机密/秘密三级）
 CREATE TABLE `asset_grade` (
   `id`                BIGINT      NOT NULL AUTO_INCREMENT COMMENT '主键',
-  `grade_code`        VARCHAR(2)  NOT NULL COMMENT '密级档位码，编号末两位：00非涉密/01中间转换/02内部工作/03涉密资产',
+  `grade_code`        VARCHAR(2)  NOT NULL COMMENT '密级档位码，编号末两位：00非涉密/01中间转换/02内部工作/03涉密专用',
   `grade_name`        VARCHAR(50) NOT NULL COMMENT '档位名称',
   `need_secret_level` TINYINT     NOT NULL DEFAULT 0 COMMENT '是否需填 secret_level：03档=1，其余=0',
   `code_locked`       TINYINT     NOT NULL DEFAULT 0 COMMENT '码值锁定标记；档位语义一旦建档不可改',
