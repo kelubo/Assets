@@ -1,6 +1,6 @@
-# 编译产物
-assetsd
-assetsd.exe
+# 编译产物（仅根目录，避免误伤 cmd/assetsd/ 源码目录）
+/assetsd
+/assetsd.exe
 *.exe
 
 # 本地配置（含密码哈希，按实际部署填写后不入库）
