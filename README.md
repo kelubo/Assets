@@ -21,7 +21,7 @@ Assets/
 │   ├── mysql/            # 建库脚本
 │   ├── linux/            # 后端部署包说明与服务单元
 │   └── nginx/            # /assets/ 静态路由 + /api/ 反代配置
-├── web/                  # Vue3 + Element Plus 前端源码（服务器 npm run build）
+├── web/                  # Vue3 + Element Plus 前端源码（服务器 yarn build）
 │   └── src/              # 登录 / 码值管理 / 资产台账 / 报废
 └── go.mod
 ```
@@ -120,5 +120,5 @@ echo -n '你的明文密码' | ./assetsd -hash-password
   `deployment/smoketest.py` **27 通过 / 0 失败**，覆盖健康检查、登录、码值 CRUD、编号预演、
   00/03 档登记（03 档 `secret_level` 校验）、列表与中文状态过滤、报废、已引用码值拒删（409）。
   测试数据按 `deployment/cleanup.sql` 清理（资产禁删是业务铁律）。
-- 前端：源码就绪，未在本地编译；在服务器执行 `cd web && npm install && npm run build`，
+- 前端：源码就绪，未在本地编译；在服务器执行 `cd web && yarn install && yarn build`，
   产物复制到 `/opt/assets/web/assets/`，由 Nginx `/assets/` 路由提供。

@@ -15,7 +15,7 @@ assets-deploy/
 │   ├── nginx/assets.conf.example    # 独立站点完整示例
 │   ├── smoketest.py             # 端到端连调脚本
 │   └── cleanup.sql              # 连调测试数据清理
-├── web/                         # Vue3 前端源码（服务器上 npm install && npm run build）
+├── web/                         # Vue3 前端源码（服务器上 yarn install && yarn build）
 ├── start.sh                     # 前台启动脚本
 ├── assetsd.service              # systemd 服务单元（可选）
 └── README-DEPLOY.md             # 本文件
@@ -91,11 +91,14 @@ sudo journalctl -u assetsd -f                  # 看日志
 
 ```bash
 cd /opt/assets-deploy/web
-npm install
-npm run build
+yarn install
+yarn build
 mkdir -p /opt/assets/web/assets
 cp -r dist/* /opt/assets/web/assets/
 ```
+
+> 若服务器没有 yarn：Node 22 可用 `corepack enable && corepack prepare yarn@1.22.22 --activate`；
+> 或按系统方式安装 Yarn 1.x。`yarn install` 会生成 `yarn.lock`，提交后即可锁定依赖版本。
 
 Nginx 配置（与 CMDB 共用 80 端口时，把 locations 片段 include 到现有的 server 块里）：
 
