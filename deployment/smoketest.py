@@ -25,6 +25,7 @@ import argparse
 import json
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 BASE = "http://127.0.0.1:8085"
@@ -40,7 +41,13 @@ failed = 0
 
 
 def call(method, path, body=None, token=None):
-    url = BASE + path
+    # 查询参数可能含中文（如 ?status=报废），必须先 percent-encode：
+    # urllib 要求请求行是 ASCII，直接拼中文会抛 UnicodeEncodeError。
+    parts = urllib.parse.urlsplit(BASE + path)
+    query = urllib.parse.urlencode(
+        urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+    )
+    url = urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path, query, parts.fragment))
     data = None
     headers = {"Content-Type": "application/json"}
     if body is not None:
@@ -115,6 +122,16 @@ def main():
         if c.get("category_code") == TEST_CATEGORY_CODE:
             call("DELETE", "/api/v1/categories/%s" % c["id"], token=token)
 
+    # 若码值已被资产引用，上面的 DELETE 会被后端拒（409），脚本无法自清。
+    # 明确提示先跑 cleanup.sql，避免后续断言连锁失败。
+    st, comps = call("GET", "/api/v1/companies", token=token)
+    st, cats = call("GET", "/api/v1/categories", token=token)
+    if (any(c.get("company_code") == TEST_COMPANY_CODE for c in comps or [])
+            or any(c.get("category_code") == TEST_CATEGORY_CODE for c in cats or [])):
+        print("测试码值 99- / 99 仍有残留（可能已被测试资产引用），脚本不自删资产。")
+        print("请先执行 deployment/cleanup.sql 清理后重跑。")
+        return 1
+
     st, body = call("POST", "/api/v1/companies", {"company_code": TEST_COMPANY_CODE, "company_name": TEST_COMPANY_NAME}, token)
     check("建测试公司 201", st == 201, (st, body))
     company_id = body.get("id") if isinstance(body, dict) else None
@@ -161,7 +178,10 @@ def main():
     check("登记 03 档资产 201", st == 201, (st, body))
     asset2_code = body.get("asset_code") if isinstance(body, dict) else None
     asset2_id = body.get("id") if isinstance(body, dict) else None
-    check("03 档编号=99-990103", asset2_code == "99-990103", body)
+    # 序号按「公司+分类」共用流水，不按密级档位分池：第二台登记序号=2。
+    check("03 档编号=99-990203", asset2_code == "99-990203", body)
+    check("03 档序号=2（与 00 档共用序号流）",
+          body.get("seq_no") == 2 if isinstance(body, dict) else False, body)
 
     st, body = call("POST", "/api/v1/assets", {
         "company_code": TEST_COMPANY_CODE, "category_code": TEST_CATEGORY_CODE, "grade_code": "03",
@@ -192,7 +212,7 @@ def main():
     print("\n[8] 引用完整性")
     if category_id:
         st, body = call("DELETE", "/api/v1/categories/%s" % category_id, token=token)
-        check("已引用分类拒删 400", st == 400, (st, body))
+        check("已引用分类拒删 409", st == 409, (st, body))
 
     print("\n=== 结果: %d 通过 / %d 失败 ===" % (passed, failed))
     print("测试数据清理：执行 deployment/cleanup.sql（资产禁删是业务铁律，测试数据走 SQL）")
