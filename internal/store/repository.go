@@ -84,7 +84,7 @@ func (s *Store) ListCompanies() ([]Company, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Company
+	out := []Company{}
 	for rows.Next() {
 		var c Company
 		if err := rows.Scan(&c.ID, &c.CompanyCode, &c.CompanyName, &c.CodeLocked); err != nil {
@@ -159,7 +159,7 @@ func (s *Store) ListCategories() ([]Category, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Category
+	out := []Category{}
 	for rows.Next() {
 		var c Category
 		if err := rows.Scan(&c.ID, &c.CategoryCode, &c.CategoryName, &c.ParentID, &c.CodeLocked); err != nil {
@@ -202,7 +202,7 @@ func (s *Store) ListGrades() ([]Grade, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Grade
+	out := []Grade{}
 	for rows.Next() {
 		var g Grade
 		if err := rows.Scan(&g.ID, &g.GradeCode, &g.GradeName, &g.NeedSecretLevel, &g.CodeLocked); err != nil {
@@ -250,7 +250,7 @@ func (s *Store) ListAssets(status string) ([]Asset, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Asset
+	out := []Asset{}
 	for rows.Next() {
 		var a Asset
 		if err := rows.Scan(&a.ID, &a.AssetCode, &a.CompanyCode, &a.CategoryCode, &a.SeqNo,
