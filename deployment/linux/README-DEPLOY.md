@@ -134,6 +134,10 @@ Nginx 约定：单 IP（`192.168.4.19`）+ 80 端口靠**路径前缀**分流，
 **首次部署**（入口 server 由 CMDB 仓库维护，这里只放 Assets 片段）：
 
 ```bash
+# 0) Ubuntu/Debian 必做：删除系统自带默认站点，否则它（listen 80 default_server）
+#    会接走所有 IP 直访请求，/assets、/cmdb 全部被截胡，本方案失效。
+sudo rm -f /etc/nginx/sites-enabled/default
+
 # 1) 放 Assets 的 location 片段（本包提供）
 sudo mkdir -p /etc/nginx/snippets
 sudo cp /opt/assets/deployment/nginx/assets.conf /etc/nginx/snippets/assets.conf
@@ -152,7 +156,9 @@ sudo nginx -t && sudo nginx -s reload
 
 访问 `http://192.168.4.19/assets/`；CMDB 在 `http://192.168.4.19/cmdb/`。根路径 `/` 显示 nginx 默认欢迎页。
 
-> 为什么是片段：IP 直访无域名可区分，nginx 先按 `listen`+`server_name` 选 server、再在选中的 server 内匹配 location，两个独立 server 无法靠 `/cmdb/`、`/assets/` 分流。所以由入口 server 统一 include 各项目的 location 片段，新增项目同理加一行 include。入口 server 的 `root`（nginx 欢迎页目录）按系统实际调整（Debian/Ubuntu 多为 `/var/www/html`，RHEL/CentOS 多为 `/usr/share/nginx/html`）。
+> 为什么是片段：IP 直访无域名可区分，nginx 先按 `listen`+`server_name` 选 server、再在选中的 server 内匹配 location，两个独立 server 无法靠 `/cmdb/`、`/assets/` 分流。所以由入口 server 统一 include 各项目的 location 片段，新增项目同理加一行 include。
+>
+> **Ubuntu/Debian 两个必做点**：① 删除系统自带默认站点 `sudo rm -f /etc/nginx/sites-enabled/default`（它是 `listen 80 default_server`，会截胡所有 IP 请求，不删则 `/assets`、`/cmdb` 全失效）；② 入口 server 的欢迎页 `root` 当前按 Ubuntu 设为 `/var/www/html`，RHEL/CentOS 需改回 `/usr/share/nginx/html`。
 
 核心路由（详见 `deployment/nginx/assets.conf`；Vite 已扁平化，无 `/assets/assets/` 双层路径）：
 
@@ -175,7 +181,7 @@ location ^~ /api/ {
 
 - **alias 下不能用 `$uri`**：`root` 场景下 `try_files $uri` 正确；但 Assets 在 `/assets/` 子路径用 `alias`，`$uri` 带 `/assets/` 前缀会被再次拼到 alias 路径后（nginx ticket 97），导致 JS/CSS 全部 404。所以用 `$request_filename`，fallback 参数 `/assets/index.html` 是 URI、会重新走 location 匹配。CMDB 的 `/cmdb/` 配置同理（其静态资源 location 也用 `$request_filename`）。
 
-访问 `http://<服务器IP>/assets/`（若配了独立端口则加 `:8086`；CMDB 在 `/cmdb/`）。前端请求走同源 `/api/v1`，无需 CORS。
+访问 `http://192.168.4.19/assets/`（CMDB 在 `/cmdb/`）。前端请求走同源 `/api/v1`，无需 CORS。
 后端 8085 端口建议只监听 `127.0.0.1`，由 Nginx 反代。
 
 ## 三、连调验证
