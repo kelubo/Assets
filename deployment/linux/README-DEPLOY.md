@@ -11,7 +11,7 @@ assets/
 ├── configs/config.yaml          # 配置（需填数据库密码）
 ├── deployment/
 │   ├── mysql/init.sql           # 建库脚本（库已建过可跳过）
-│   ├── nginx/assets.conf        # Nginx：Assets location 片段（snippets/assets.conf，被 cmdb.conf include）
+│   ├── nginx/assets.conf        # Nginx：Assets location 片段（snippets/assets.conf，被默认站点 include）
 │   ├── smoketest.py             # 端到端连调脚本
 │   └── cleanup.sql              # 连调测试数据清理
 ├── start.sh                     # 前台启动脚本
@@ -36,14 +36,15 @@ assets/
 ├── index-xxxx.js             # Vite 扁平化产物（assetsDir: ''，无 assets/ 子目录）
 └── index-xxxx.css
 
-/etc/nginx/conf.d/cmdb.conf              # 系统入口 server（CMDB 仓库 nginx/cmdb.conf），含 CMDB location + include assets
+/etc/nginx/sites-enabled/default         # Ubuntu 自带默认站点，作唯一入口（原地加两行 include）
+/etc/nginx/snippets/cmdb.conf            # 从 CMDB 仓库 nginx/cmdb.conf 复制（CMDB location 片段）
 /etc/nginx/snippets/assets.conf          # 从 deployment/nginx/assets.conf 复制（Assets location 片段）
 /etc/systemd/system/assetsd.service      # 从 assetsd.service 复制
 ```
 
 > 前端源码不放在 `/opt/assets/`；构建在 `/tmp/assets-build` 临时目录完成，产物复制后删除。
-> Nginx：单 IP + 80 端口靠路径分流，`conf.d/cmdb.conf` 是系统入口 server（根路径给 nginx 欢迎页），
-> `http://192.168.4.19/cmdb/` → CMDB、`http://192.168.4.19/assets/` → Assets；Assets 只有 location 片段，被入口 include。
+> Nginx：单 IP + 80 端口靠路径分流，复用 Ubuntu 默认站点 `sites-enabled/default`（已是 default_server + 欢迎页）作唯一入口，
+> `http://192.168.4.19/cmdb/` → CMDB、`http://192.168.4.19/assets/` → Assets；CMDB 与 Assets 各是 location 片段，被 default include。
 
 ## 一、部署步骤
 
@@ -129,25 +130,27 @@ rm -rf /tmp/assets-build
 > 若服务器没有 yarn：Node 22 可用 `corepack enable && corepack prepare yarn@1.22.22 --activate`；
 > 或按系统方式安装 Yarn 1.x。`yarn install` 会生成 `yarn.lock`，把它提交回仓库即可锁定依赖版本。
 
-Nginx 约定：单 IP（`192.168.4.19`）+ 80 端口靠**路径前缀**分流，一个 server 统一入口。CMDB 的 `conf.d/cmdb.conf` 是系统入口 server（根路径给 nginx 欢迎页），内含 CMDB 的 location，并 `include` Assets 的 location 片段。
+Nginx 约定：单 IP（`192.168.4.19`）+ 80 端口靠**路径前缀**分流。直接复用 Ubuntu 自带的默认站点 `sites-enabled/default` 作唯一入口（它已是 `listen 80 default_server`、根路径给 nginx 欢迎页），在它的 server 块内 include CMDB 与 Assets 两个 location 片段。不用删默认站点、也不用重建欢迎页。
 
-**首次部署**（入口 server 由 CMDB 仓库维护，这里只放 Assets 片段）：
+**首次部署**（默认站点原地改，这里放 Assets 片段）：
 
 ```bash
-# 0) Ubuntu/Debian 必做：删除系统自带默认站点，否则它（listen 80 default_server）
-#    会接走所有 IP 直访请求，/assets、/cmdb 全部被截胡，本方案失效。
-sudo rm -f /etc/nginx/sites-enabled/default
-
-# 1) 放 Assets 的 location 片段（本包提供）
+# 1) 放 CMDB 与 Assets 的 location 片段（各来自对应仓库）
 sudo mkdir -p /etc/nginx/snippets
-sudo cp /opt/assets/deployment/nginx/assets.conf /etc/nginx/snippets/assets.conf
+sudo cp <CMDB仓库>/deployment/nginx/cmdb.conf      /etc/nginx/snippets/cmdb.conf
+sudo cp /opt/assets/deployment/nginx/assets.conf     /etc/nginx/snippets/assets.conf
 
-# 2) 放系统入口 server（CMDB 仓库 deployment/nginx/cmdb.conf，内含 include 上面这段）
-sudo cp <CMDB仓库>/deployment/nginx/cmdb.conf /etc/nginx/conf.d/cmdb.conf
+# 2) 在 Ubuntu 默认站点的 server { } 内加两行 include
+sudo cp /etc/nginx/sites-available/default /etc/nginx/sites-available/default.bak
+sudo vi /etc/nginx/sites-available/default
+#   include /etc/nginx/snippets/cmdb.conf;
+#   include /etc/nginx/snippets/assets.conf;
 sudo nginx -t && sudo nginx -s reload
 ```
 
-**以后 Assets 升级**：只替换自己的片段即可，入口 server 不用动：
+> 参考模板：CMDB 仓库 `deployment/nginx/default.conf.example`（= Ubuntu 默认站点 + 两行 include）。
+
+**以后 Assets 升级**：只替换自己的片段即可，默认站点不用动：
 
 ```bash
 sudo cp /opt/assets/deployment/nginx/assets.conf /etc/nginx/snippets/assets.conf
@@ -156,9 +159,9 @@ sudo nginx -t && sudo nginx -s reload
 
 访问 `http://192.168.4.19/assets/`；CMDB 在 `http://192.168.4.19/cmdb/`。根路径 `/` 显示 nginx 默认欢迎页。
 
-> 为什么是片段：IP 直访无域名可区分，nginx 先按 `listen`+`server_name` 选 server、再在选中的 server 内匹配 location，两个独立 server 无法靠 `/cmdb/`、`/assets/` 分流。所以由入口 server 统一 include 各项目的 location 片段，新增项目同理加一行 include。
+> 为什么是片段：IP 直访无域名可区分，nginx 先按 `listen`+`server_name` 选 server、再在选中的 server 内匹配 location，两个独立 server 无法靠 `/cmdb/`、`/assets/` 分流。所以直接复用系统自带的 `default_server`，把各项目的 location 写成片段由它 include，新增项目同理加一行 include。
 >
-> **Ubuntu/Debian 两个必做点**：① 删除系统自带默认站点 `sudo rm -f /etc/nginx/sites-enabled/default`（它是 `listen 80 default_server`，会截胡所有 IP 请求，不删则 `/assets`、`/cmdb` 全失效）；② 入口 server 的欢迎页 `root` 当前按 Ubuntu 设为 `/var/www/html`，RHEL/CentOS 需改回 `/usr/share/nginx/html`。
+> 默认站点的欢迎页 `root` 用 Ubuntu 自带值 `/var/www/html`（RHEL/CentOS 为 `/usr/share/nginx/html`，按系统调整）；本方案不删 `sites-enabled/default`，因为它正是我们复用的入口。
 
 核心路由（详见 `deployment/nginx/assets.conf`；Vite 已扁平化，无 `/assets/assets/` 双层路径）：
 
