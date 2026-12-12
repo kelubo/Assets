@@ -141,30 +141,74 @@ SKIP_REASON = {
 }
 
 
-def map_device(dev, company_map, category_map, grade_map):
+def resolve_from_code(device_id, company_codes, category_codes, grade_codes):
+    """
+    从编号反推 公司码/分类码/序号/密级码 —— 编号是资产域权威，永久不变。
+    CMDB 的中文名字段存在脏数据（公司名带后缀、分类字典缺项等），
+    因此一律以编号结构为准：编号 = 公司码 + 分类码 + 序号 + 密级码。
+    返回 (company_code, category_code, seq_no, grade_code) 或 None。
+    """
+    if not device_id:
+        return None
+    # 公司码：按长度降序匹配前缀（如 01- / 02- / 03-）
+    company_code = None
+    for cand in sorted(company_codes, key=len, reverse=True):
+        if device_id.startswith(cand):
+            company_code = cand
+            break
+    if not company_code:
+        return None
+    # 密级码：从末尾取（取最长匹配）
+    grade_code = None
+    for cand in grade_codes:
+        if device_id.endswith(cand) and (grade_code is None or len(cand) > len(grade_code)):
+            grade_code = cand
+    if not grade_code:
+        return None
+    mid = device_id[len(company_code): len(device_id) - len(grade_code)]
+    # 分类码固定 2 位，其后为序号
+    if len(mid) < 3:
+        return None
+    category_code, seq = mid[:2], mid[2:]
+    if category_code not in category_codes or not seq.isdigit():
+        return None
+    return company_code, category_code, int(seq), grade_code
+
+
+def map_device(dev, company_map, category_map, grade_map, warnings=None):
     """
     把一条 cmdb.devices 映射为 assets.asset 的 dict。
+    编号扫描权威来源；中文名仅交叉校验，不一致记入 warnings 但不阻断迁移。
     返回 (row, None) 或 (None, skip_reason)。
     """
     device_id = (dev.get("device_id") or "").strip()
     if not device_id:
         return None, "no_code"
 
-    company_code = company_map.get((dev.get("company") or "").strip())
-    if not company_code:
-        return None, "bad_company"
-    category_code = category_map.get((dev.get("type") or "").strip())
-    if not category_code:
-        return None, "bad_category"
-    grade_code = grade_map.get((dev.get("classification") or "").strip())
-    if not grade_code:
-        return None, "bad_grade"
+    parsed = resolve_from_code(
+        device_id,
+        set(company_map.values()),
+        set(category_map.values()),
+        set(grade_map.values()),
+    )
+    if parsed is None:
+        return None, "bad_code_format"
+    company_code, category_code, seq_no, grade_code = parsed
     if grade_code == "03":
         return None, "secret03"
 
-    seq_no = parse_device_code(device_id, company_code, category_code, grade_code)
-    if seq_no is None:
-        return None, "bad_code_format"
+    # 交叉校验：CMDB 中文字段与编号码值不一致时告警（不阻断，编号为准）
+    if warnings is not None:
+        dev_company = (dev.get("company") or "").strip()
+        dev_type = (dev.get("type") or "").strip()
+        name_company = company_map.get(dev_company)
+        name_category = category_map.get(dev_type)
+        if dev_company and name_company != company_code:
+            warnings.append((device_id,
+                f"公司名『{dev_company}』反查={name_company or '无'}，编号公司码={company_code}，以编号为准"))
+        if dev_type and name_category != category_code:
+            warnings.append((device_id,
+                f"分类名『{dev_type}』反查={name_category or '无'}，编号分类码={category_code}，以编号为准"))
 
     row = {
         "asset_code": device_id,
@@ -247,6 +291,9 @@ SELF_TEST_DEVICES = [
      "device_serial_number": "SN002", "location": "库房", "used": "", "ip_address": "192.168.1.11"},
     {"device_id": "01-010999", "company": "不存在的公司", "type": "显示器", "classification": "非涉密",
      "device_name": "孤儿数据"},
+    # 脏数据：公司名带后缀导致反查失败，但编号合法 —— 应按编号救回并告警
+    {"device_id": "01-020200", "company": "某分公司(03-)", "type": "主机", "classification": "非涉密",
+     "device_name": "编号权威测试机"},
 ]
 
 
@@ -261,25 +308,27 @@ def self_test():
     assert parse_device_code("01-011000", "01-", "01", "00") == 10
     assert parse_device_code("bad", "01-", "01", "00") is None
 
-    rows, skips = [], Counter()
+    rows, skips, warnings = [], Counter(), []
     for dev in SELF_TEST_DEVICES:
-        row, reason = map_device(dev, company_map, category_map, grade_map)
+        row, reason = map_device(dev, company_map, category_map, grade_map, warnings)
         if reason:
             skips[reason] += 1
         else:
             rows.append(row)
 
-    assert len(rows) == 2, rows
-    assert skips["bad_company"] == 1, skips
-    first, second = rows
+    assert len(rows) == 3, rows  # 脏公司名那条按编号救回
+    assert skips["bad_code_format"] == 1, skips  # 01-010999 尾号99非密级码
+    assert any("公司" in w[1] for w in warnings), warnings  # 脏公司名产生告警
+    first, second, rescued = rows
     assert first["asset_code"] == "01-010100" and first["seq_no"] == 1
     assert first["company_code"] == "01-" and first["category_code"] == "01" and first["grade_code"] == "00"
     assert "ip_address" not in first and "mac_address" not in first  # 配置字段被裁剪
     assert second["usage_status"] == "报废" and second["scrap_reason"] == "到报废年限"
     assert second["scrap_date"] == "2026-01-01"
+    assert rescued["asset_code"] == "01-020200" and rescued["company_code"] == "01-"  # 脏公司名按编号救回
 
     counters = build_counters(rows)
-    assert counters == [("01-", "01", 2), ("02-", "02", 3)], counters
+    assert counters == [("01-", "01", 2), ("01-", "02", 3), ("02-", "02", 3)], counters
 
     grades = build_grade_rows(grade_map)
     assert len(grades) == 4 and grades[3][0] == "03" and grades[3][2] == 1, grades
@@ -301,12 +350,18 @@ def fetch_source(conn):
     return masters, devices
 
 
-def preview(company_rows, category_rows, grade_rows, asset_rows, skips, counters):
+def preview(company_rows, category_rows, grade_rows, asset_rows, skips, counters, warnings=None):
     print("=== 迁移预览（只读，未写入）===")
     print(f"公司码值：{len(company_rows)} 条")
     print(f"分类码值：{len(category_rows)} 条")
     print(f"密级档位：{len(grade_rows)} 条（含 Assets 特有的 03 档）")
     print(f"资产台账：{len(asset_rows)} 条可迁")
+    if warnings:
+        print(f"中文名与编号不一致（以编号为准，共 {len(warnings)} 处）：")
+        for did, msg in warnings[:20]:
+            print(f"  - {did}：{msg}")
+        if len(warnings) > 20:
+            print(f"  - …… 其余 {len(warnings) - 20} 处省略")
     if skips:
         print("跳过明细：")
         for reason, n in sorted(skips.items()):
@@ -384,9 +439,9 @@ def main():
         masters, devices = fetch_source(cmdb)
         company_map, category_map, grade_map = build_master_maps(masters)
 
-        asset_rows, skips = [], Counter()
+        asset_rows, skips, warnings = [], Counter(), []
         for dev in devices:
-            row, reason = map_device(dev, company_map, category_map, grade_map)
+            row, reason = map_device(dev, company_map, category_map, grade_map, warnings)
             if reason:
                 skips[reason] += 1
             else:
@@ -397,7 +452,7 @@ def main():
         grade_rows = build_grade_rows(grade_map)
         counters = build_counters(asset_rows)
 
-        preview(company_rows, category_rows, grade_rows, asset_rows, skips, counters)
+        preview(company_rows, category_rows, grade_rows, asset_rows, skips, counters, warnings)
 
         if args.apply:
             assets = connect(args.assets_dsn)
