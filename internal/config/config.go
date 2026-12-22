@@ -13,6 +13,27 @@ type Config struct {
 	Server ServerConfig `yaml:"server"`
 	MySQL  MySQLConfig  `yaml:"mysql"`
 	Auth   AuthConfig   `yaml:"auth"`
+	Mail   MailConfig   `yaml:"mail"`
+	Job    JobConfig    `yaml:"job"`
+}
+
+// MailConfig 到期告警邮件发送参数（SMTP 隐式 TLS）。
+type MailConfig struct {
+	Host     string `yaml:"host"`
+	Port     int    `yaml:"port"`
+	From     string `yaml:"from"`
+	Password string `yaml:"password"`
+}
+
+// Enabled 是否配置了可用的邮件发送。
+func (m MailConfig) Enabled() bool {
+	return m.Host != "" && m.From != "" && m.Password != ""
+}
+
+// JobConfig 定时任务参数。
+type JobConfig struct {
+	WarrantyCheckHour   int `yaml:"warranty_check_hour"`
+	WarrantyCheckMinute int `yaml:"warranty_check_minute"`
 }
 
 // ServerConfig HTTP API 参数。前端由 Nginx 托管，/api 反向代理到该服务。
@@ -68,6 +89,10 @@ func Load(path string) (*Config, error) {
 	}
 	if cfg.Auth.Provider == "" {
 		cfg.Auth.Provider = "local"
+	}
+	if cfg.Job.WarrantyCheckHour == 0 && cfg.Job.WarrantyCheckMinute == 0 {
+		cfg.Job.WarrantyCheckHour = 8
+		cfg.Job.WarrantyCheckMinute = 30
 	}
 	return cfg, nil
 }

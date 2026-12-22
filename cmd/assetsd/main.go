@@ -14,7 +14,9 @@ import (
 	"assets/internal/api"
 	"assets/internal/auth"
 	"assets/internal/config"
+	"assets/internal/mail"
 	"assets/internal/store"
+	"assets/internal/warranty"
 )
 
 // printPasswordHash 从标准输入读取明文密码，输出可写入配置的哈希。
@@ -33,6 +35,14 @@ func printPasswordHash(in io.Reader, out io.Writer) error {
 	}
 	_, err = fmt.Fprintln(out, hash)
 	return err
+}
+
+// yesno 布尔转中文文案（日志用）。
+func yesno(b bool) string {
+	if b {
+		return "已配置"
+	}
+	return "未配置，将跳过发送"
 }
 
 // buildManager 依据配置构造认证管理器。provider 仅 local/ldap 两种，未知值报错。
@@ -89,6 +99,13 @@ func main() {
 		log.Fatalf("启动 HTTP API 失败: %v", err)
 	}
 	defer srv.Stop()
+
+	// 硬件维保（保外）到期每日邮件告警。未配置邮件时 job 自行跳过。
+	sender := mail.New(cfg.Mail.Host, cfg.Mail.Port, cfg.Mail.From, cfg.Mail.Password)
+	wj := warranty.New(st, sender, cfg.Job.WarrantyCheckHour, cfg.Job.WarrantyCheckMinute)
+	go wj.Start()
+	log.Printf("维保到期告警已启动（每日 %02d:%02d；邮件%s）",
+		cfg.Job.WarrantyCheckHour, cfg.Job.WarrantyCheckMinute, yesno(sender.Enabled()))
 
 	log.Printf("Assets 启动完成")
 	sig := make(chan os.Signal, 1)

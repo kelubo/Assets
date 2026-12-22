@@ -27,3 +27,15 @@ auth:
     bind_dn: ""
     bind_password: ""
     user_filter: "(uid=%s)"
+
+# 硬件维保（保外）到期告警邮件。未配置时 job 自动跳过发送（不影响台账）。
+mail:
+  host: "smtp.qiye.aliyun.com"        # [改] SMTP 主机（阿里企业邮）
+  port: 465                           # 隐式 TLS
+  from: "CHANGE_ME@company.com"       # [改] 发件人地址
+  password: "CHANGE_ME"               # [改] 发件人密码/授权码（不入库）
+
+# 定时任务：维保到期每日检查时间。
+job:
+  warranty_check_hour: 8
+  warranty_check_minute: 30

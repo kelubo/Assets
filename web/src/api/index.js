@@ -58,7 +58,13 @@ export const api = {
   listAssets: (status) => http.get('/assets', { params: status ? { status } : {} }),
   createAsset: (data) => http.post('/assets', data),
   scrapAsset: (id, data) => http.post('/assets/' + id + '/scrap', data),
-  previewCode: (data) => http.post('/code/preview', data)
+  previewCode: (data) => http.post('/code/preview', data),
+
+  listWarranties: () => http.get('/warranties'),
+  getWarranty: (id) => http.get('/warranties/' + id),
+  createWarranty: (data) => http.post('/warranties', data),
+  updateWarranty: (id, data) => http.put('/warranties/' + id, data),
+  deleteWarranty: (id) => http.delete('/warranties/' + id)
 }
 
 export { http, msg, TOKEN_KEY, USER_KEY }

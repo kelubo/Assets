@@ -7,6 +7,7 @@ import Companies from '../views/Companies.vue'
 import Categories from '../views/Categories.vue'
 import Grades from '../views/Grades.vue'
 import Assets from '../views/Assets.vue'
+import Warranty from '../views/Warranty.vue'
 
 const router = createRouter({
   history: createWebHistory('/assets/'),
@@ -21,7 +22,8 @@ const router = createRouter({
         { path: 'companies', name: 'companies', component: Companies, meta: { title: '公司码值' } },
         { path: 'categories', name: 'categories', component: Categories, meta: { title: '资产分类' } },
         { path: 'grades', name: 'grades', component: Grades, meta: { title: '密级档位' } },
-        { path: 'assets', name: 'assets', component: Assets, meta: { title: '资产台账' } }
+        { path: 'assets', name: 'assets', component: Assets, meta: { title: '资产台账' } },
+        { path: 'warranty', name: 'warranty', component: Warranty, meta: { title: '硬件维保' } }
       ]
     }
   ]

@@ -3,6 +3,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"assets/internal/auth"
 	"assets/internal/code"
 	"assets/internal/config"
+	"assets/internal/expiry"
 	"assets/internal/store"
 )
 
@@ -70,6 +72,9 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("/api/v1/assets", guard(http.HandlerFunc(s.handleAssets)))
 	mux.Handle("/api/v1/assets/", guard(http.HandlerFunc(s.handleAssetByID)))
 	mux.Handle("/api/v1/code/preview", guard(http.HandlerFunc(s.handleCodePreview)))
+
+	mux.Handle("/api/v1/warranties", guard(http.HandlerFunc(s.handleWarranties)))
+	mux.Handle("/api/v1/warranties/", guard(http.HandlerFunc(s.handleWarrantyByID)))
 	return mux
 }
 
@@ -460,6 +465,139 @@ func (s *Server) handleCodePreview(w http.ResponseWriter, r *http.Request) {
 	assetCode := strings.TrimSpace(req.CompanyCode) + strings.TrimSpace(req.CategoryCode) +
 		fmt.Sprintf("%02d", seq) + strings.TrimSpace(req.GradeCode)
 	writeJSON(w, http.StatusOK, map[string]any{"asset_code": assetCode, "seq_no": seq, "preview": true})
+}
+
+// ---- 硬件维保（保外）到期台账 ----
+
+// handleWarranties GET 列表（name 过滤 + days_left 计算）/ POST 新增。
+func (s *Server) handleWarranties(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		list, err := s.store.ListWarranties()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		name := strings.TrimSpace(r.URL.Query().Get("name"))
+		now := time.Now()
+		for i := range list {
+			x := &list[i]
+			if name != "" && !strings.Contains(x.Name, name) &&
+				!strings.Contains(derefStr(x.AssetCode, ""), name) {
+				continue
+			}
+			if x.WarrantyEnd != nil {
+				d := strconv.FormatInt(expiry.DaysLeft(*x.WarrantyEnd, now), 10)
+				x.DaysLeft = &d
+			}
+			list[i] = *x
+		}
+		writeJSON(w, http.StatusOK, list)
+	case http.MethodPost:
+		var req struct {
+			Name          string `json:"name"`
+			DeviceType    string `json:"device_type"`
+			Vendor        string `json:"vendor"`
+			AssetCode     string `json:"asset_code"`
+			SerialNo      string `json:"serial_no"`
+			BuyDate       string `json:"buy_date"`
+			WarrantyStart string `json:"warranty_start"`
+			WarrantyEnd   string `json:"warranty_end"`
+			OwnerEmail    string `json:"owner_email"`
+			RemindDays    *int   `json:"remind_days"`
+			Remark        string `json:"remark"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "请求格式错误")
+			return
+		}
+		if strings.TrimSpace(req.Name) == "" {
+			writeError(w, http.StatusBadRequest, "设备名称不能为空")
+			return
+		}
+		remind := req.RemindDays
+		if remind == nil {
+			d := 30
+			remind = &d
+		}
+		id, err := s.store.InsertWarranty(store.NewWarrantyInput{
+			Name: req.Name, DeviceType: req.DeviceType, Vendor: req.Vendor,
+			AssetCode: req.AssetCode, SerialNo: req.SerialNo, BuyDate: req.BuyDate,
+			WarrantyStart: req.WarrantyStart, WarrantyEnd: req.WarrantyEnd,
+			OwnerEmail: req.OwnerEmail, RemindDays: remind, Remark: req.Remark,
+		})
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]any{"id": id})
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "不支持的方法")
+	}
+}
+
+// handleWarrantyByID GET / PUT / DELETE /api/v1/warranties/{id}。
+func (s *Server) handleWarrantyByID(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(w, r, "/api/v1/warranties/")
+	if !ok {
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		wt, err := s.store.GetWarranty(id)
+		if err != nil {
+			if err == sql.ErrNoRows {
+				writeError(w, http.StatusNotFound, "记录不存在")
+				return
+			}
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, wt)
+	case http.MethodPut:
+		var req struct {
+			Name          string `json:"name"`
+			DeviceType    string `json:"device_type"`
+			Vendor        string `json:"vendor"`
+			AssetCode     string `json:"asset_code"`
+			SerialNo      string `json:"serial_no"`
+			BuyDate       string `json:"buy_date"`
+			WarrantyStart string `json:"warranty_start"`
+			WarrantyEnd   string `json:"warranty_end"`
+			OwnerEmail    string `json:"owner_email"`
+			RemindDays    *int   `json:"remind_days"`
+			Remark        string `json:"remark"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "请求格式错误")
+			return
+		}
+		if err := s.store.UpdateWarranty(id, store.NewWarrantyInput{
+			Name: req.Name, DeviceType: req.DeviceType, Vendor: req.Vendor,
+			AssetCode: req.AssetCode, SerialNo: req.SerialNo, BuyDate: req.BuyDate,
+			WarrantyStart: req.WarrantyStart, WarrantyEnd: req.WarrantyEnd,
+			OwnerEmail: req.OwnerEmail, RemindDays: req.RemindDays, Remark: req.Remark,
+		}); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	case http.MethodDelete:
+		if err := s.store.DeleteWarranty(id); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "不支持的方法")
+	}
+}
+
+func derefStr(p *string, def string) string {
+	if p == nil {
+		return def
+	}
+	return *p
 }
 
 // ---- 工具函数 ----

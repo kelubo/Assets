@@ -11,6 +11,7 @@
       >
         <el-menu-item index="/dashboard">概览</el-menu-item>
         <el-menu-item index="/assets">资产台账</el-menu-item>
+        <el-menu-item index="/warranty">硬件维保</el-menu-item>
         <el-menu-item index="/companies">公司码值</el-menu-item>
         <el-menu-item index="/categories">资产分类</el-menu-item>
         <el-menu-item index="/grades">密级档位</el-menu-item>
