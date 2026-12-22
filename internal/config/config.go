@@ -4,6 +4,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -13,9 +14,20 @@ type Config struct {
 	Server ServerConfig `yaml:"server"`
 	MySQL  MySQLConfig  `yaml:"mysql"`
 	Auth   AuthConfig   `yaml:"auth"`
+	SSO    SSOConfig    `yaml:"sso"`
 	Mail   MailConfig   `yaml:"mail"`
 	Job    JobConfig    `yaml:"job"`
 }
+
+// SSOConfig 门户单点登录参数。jwt_secret 与 PORTAL 的 auth.jwt_secret 必须一致。
+// 留空则 SSO 桥接关闭，只保留本地账号登录。
+type SSOConfig struct {
+	JWTSecret  string `yaml:"jwt_secret"`
+	CookieName string `yaml:"cookie_name"`
+}
+
+// Enabled 是否启用 SSO 桥接。
+func (s SSOConfig) Enabled() bool { return strings.TrimSpace(s.JWTSecret) != "" }
 
 // MailConfig 到期告警邮件发送参数（SMTP 隐式 TLS）。
 type MailConfig struct {
@@ -89,6 +101,9 @@ func Load(path string) (*Config, error) {
 	}
 	if cfg.Auth.Provider == "" {
 		cfg.Auth.Provider = "local"
+	}
+	if cfg.SSO.CookieName == "" {
+		cfg.SSO.CookieName = "portal_sso"
 	}
 	if cfg.Job.WarrantyCheckHour == 0 && cfg.Job.WarrantyCheckMinute == 0 {
 		cfg.Job.WarrantyCheckHour = 8

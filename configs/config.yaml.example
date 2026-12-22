@@ -28,6 +28,13 @@ auth:
     bind_password: ""
     user_filter: "(uid=%s)"
 
+# 门户 SSO 桥接（可选）。留空则关闭，只保留本地账号登录。
+# 启用条件：jwt_secret 必须与 PORTAL configs/config.yaml 的 auth.jwt_secret 完全一致。
+# 两边都配好后，从导航页登录的用户点 Assets 卡片即可免登录直达。
+sso:
+  jwt_secret: ""          # [改] 与 PORTAL 同一随机密钥（openssl rand -hex 32）
+  cookie_name: "portal_sso"  # 一般不用改，与 PORTAL 签发 cookie 名一致
+
 # 硬件维保（保外）到期告警邮件。
 # 告警暂不启用：host/from/password 留空，job 会跳过发送（不影响台账 CRUD）。
 # 启用时三项都填，job 到点自动发信；后续接 NOTIFY 后改走 /api/v1/events。

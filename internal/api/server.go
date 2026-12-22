@@ -23,11 +23,13 @@ import (
 
 // Server HTTP API 服务。
 type Server struct {
-	http     *http.Server
-	store    *store.Store
-	auth     *auth.Manager
-	gen      *code.Generator
-	provider string
+	http       *http.Server
+	store      *store.Store
+	auth       *auth.Manager
+	gen        *code.Generator
+	provider   string
+	ssoSecret  string // 与 PORTAL 共享的 JWT 密钥；空则关闭 SSO 桥接
+	ssoCookie  string // PORTAL 签发的 cookie 名
 }
 
 // Start 启动 API 服务（非阻塞，返回后可 defer Stop）。
@@ -36,7 +38,10 @@ func Start(cfg *config.Config, st *store.Store, mgr *auth.Manager) (*Server, err
 	if err != nil {
 		return nil, fmt.Errorf("监听 %s 失败: %w", cfg.Server.Listen, err)
 	}
-	s := &Server{store: st, auth: mgr, gen: code.New(), provider: mgr.ProviderName()}
+	s := &Server{
+		store: st, auth: mgr, gen: code.New(), provider: mgr.ProviderName(),
+		ssoSecret: cfg.SSO.JWTSecret, ssoCookie: cfg.SSO.CookieName,
+	}
 	s.http = &http.Server{Handler: s.routes(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		log.Printf("Assets API 监听 %s（认证后端: %s）", cfg.Server.Listen, s.provider)
@@ -59,6 +64,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/v1/health", s.handleHealth)
 	mux.HandleFunc("/api/v1/auth/status", s.handleAuthStatus)
 	mux.HandleFunc("/api/v1/auth/login", s.handleLogin)
+	mux.HandleFunc("/api/v1/sso/bridge", s.handleSSOBridge)
 
 	guard := s.requireAuth
 	mux.Handle("/api/v1/auth/logout", guard(http.HandlerFunc(s.handleLogout)))
@@ -177,6 +183,35 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, loginResponse{Username: req.Username, Token: token, ExpiresAt: expiresAt})
+}
+
+// handleSSOBridge POST /api/v1/sso/bridge
+// 读同域 PORTAL cookie，验签后换发 Assets 自己的会话令牌。
+// 前端路由守卫在本地无 token 时调用，成功即免登录进入 Assets。
+func (s *Server) handleSSOBridge(w http.ResponseWriter, r *http.Request) {
+	if !allowMethod(w, r, http.MethodPost) {
+		return
+	}
+	if s.ssoSecret == "" || s.ssoCookie == "" {
+		writeError(w, http.StatusServiceUnavailable, "SSO 桥接未启用")
+		return
+	}
+	c, err := r.Cookie(s.ssoCookie)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "未登录门户")
+		return
+	}
+	username, err := auth.VerifySSOToken(s.ssoSecret, c.Value)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "SSO 凭证无效："+err.Error())
+		return
+	}
+	token, expiresAt, err := s.auth.StartSession(username)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "创建会话失败")
+		return
+	}
+	writeJSON(w, http.StatusOK, loginResponse{Username: username, Token: token, ExpiresAt: expiresAt})
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {

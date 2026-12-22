@@ -20,7 +20,8 @@ http.interceptors.response.use(
   (resp) => resp.data,
   (err) => {
     const status = err && err.response && err.response.status
-    if (status === 401) {
+    // SSO 探测失败是预期行为（用户可能没登录门户），不触发跳转，交给路由守卫处理
+    if (status === 401 && !(err && err.config && err.config.skipAuthRedirect)) {
       localStorage.removeItem(TOKEN_KEY)
       localStorage.removeItem(USER_KEY)
       if (window.location.pathname !== '/assets/login') {
@@ -42,6 +43,8 @@ export const api = {
   login: (username, password) => http.post('/auth/login', { username, password }),
   logout: () => http.post('/auth/logout'),
   me: () => http.get('/auth/me'),
+  // 用门户 cookie 换发 Assets 会话；401 不自动跳登录页（由路由守卫接管）
+  ssoBridge: () => http.post('/sso/bridge', {}, { skipAuthRedirect: true }),
 
   listCompanies: () => http.get('/companies'),
   createCompany: (data) => http.post('/companies', data),

@@ -30,6 +30,12 @@ export default createStore({
       commit('SET_AUTH', { token: data.token, username: data.username || username })
       return data
     },
+    // 门户 SSO：用同域 cookie 换发本系统会话，成功后直接登录
+    async ssoLogin({ commit }) {
+      const data = await api.ssoBridge()
+      commit('SET_AUTH', { token: data.token, username: data.username })
+      return data
+    },
     async logout({ commit }) {
       try {
         await api.logout()

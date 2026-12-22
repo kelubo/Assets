@@ -33,10 +33,16 @@ const router = createRouter({
   ]
 })
 
-router.beforeEach((to, from, next) => {
+router.beforeEach(async (to, from, next) => {
   if (to.meta.public || store.getters.isAuthenticated) {
     next()
-  } else {
+    return
+  }
+  // 本地无 token：先试门户 SSO 桥接（有登录 cookie 就能免登录直达）
+  try {
+    await store.dispatch('ssoLogin')
+    next()
+  } catch (e) {
     next({ path: '/login', query: { redirect: to.fullPath } })
   }
 })
