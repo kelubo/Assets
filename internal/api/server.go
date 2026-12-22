@@ -69,6 +69,10 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("/api/v1/categories", guard(http.HandlerFunc(s.handleCategories)))
 	mux.Handle("/api/v1/categories/", guard(http.HandlerFunc(s.handleCategoryByID)))
 	mux.Handle("/api/v1/grades", guard(http.HandlerFunc(s.handleGrades)))
+	mux.Handle("/api/v1/locations", guard(http.HandlerFunc(s.handleLocations)))
+	mux.Handle("/api/v1/locations/", guard(http.HandlerFunc(s.handleLocationByID)))
+	mux.Handle("/api/v1/vendor-models", guard(http.HandlerFunc(s.handleVendorModels)))
+	mux.Handle("/api/v1/vendor-models/", guard(http.HandlerFunc(s.handleVendorModelByID)))
 	mux.Handle("/api/v1/assets", guard(http.HandlerFunc(s.handleAssets)))
 	mux.Handle("/api/v1/assets/code/", guard(http.HandlerFunc(s.handleAssetByCode)))
 	mux.Handle("/api/v1/assets/", guard(http.HandlerFunc(s.handleAssetByID)))
@@ -329,6 +333,134 @@ func (s *Server) handleGrades(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, list)
+}
+
+// ---- 码值管理：物理放置地点 ----
+
+func (s *Server) handleLocations(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		list, err := s.store.ListLocations()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, list)
+	case http.MethodPost:
+		var req struct {
+			LocationCode string `json:"location_code"`
+			LocationName string `json:"location_name"`
+			SortOrder    int    `json:"sort_order"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "请求格式错误")
+			return
+		}
+		id, err := s.store.CreateLocation(req.LocationCode, req.LocationName, req.SortOrder)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]any{"id": id})
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "不支持的方法")
+	}
+}
+
+func (s *Server) handleLocationByID(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(w, r, "/api/v1/locations/")
+	if !ok {
+		return
+	}
+	switch r.Method {
+	case http.MethodPut:
+		var req struct {
+			LocationCode string `json:"location_code"`
+			LocationName string `json:"location_name"`
+			SortOrder    int    `json:"sort_order"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "请求格式错误")
+			return
+		}
+		if err := s.store.UpdateLocation(id, req.LocationCode, req.LocationName, req.SortOrder); err != nil {
+			writeCodeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	case http.MethodDelete:
+		if err := s.store.DeleteLocation(id); err != nil {
+			writeCodeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "不支持的方法")
+	}
+}
+
+// ---- 码值管理：厂商型号四级树 ----
+
+func (s *Server) handleVendorModels(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		list, err := s.store.ListVendorModels()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, list)
+	case http.MethodPost:
+		var req struct {
+			NodeType  string `json:"node_type"`
+			NodeName  string `json:"node_name"`
+			ParentID  int64  `json:"parent_id"`
+			SortOrder int    `json:"sort_order"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "请求格式错误")
+			return
+		}
+		id, err := s.store.CreateVendorModelNode(req.NodeType, req.NodeName, req.ParentID, req.SortOrder)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]any{"id": id})
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "不支持的方法")
+	}
+}
+
+func (s *Server) handleVendorModelByID(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(w, r, "/api/v1/vendor-models/")
+	if !ok {
+		return
+	}
+	switch r.Method {
+	case http.MethodPut:
+		var req struct {
+			NodeName  string `json:"node_name"`
+			SortOrder int    `json:"sort_order"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "请求格式错误")
+			return
+		}
+		if err := s.store.UpdateVendorModelNode(id, req.NodeName, req.SortOrder); err != nil {
+			writeCodeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	case http.MethodDelete:
+		if err := s.store.DeleteVendorModelNode(id); err != nil {
+			writeCodeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "不支持的方法")
+	}
 }
 
 // ---- 资产登记 ----
@@ -724,7 +856,7 @@ func parseID(w http.ResponseWriter, r *http.Request, prefix string) (int64, bool
 
 func writeCodeError(w http.ResponseWriter, err error) {
 	switch err {
-	case store.ErrLocked, store.ErrInUse:
+	case store.ErrLocked, store.ErrInUse, store.ErrHasChildren:
 		writeError(w, http.StatusConflict, err.Error())
 	default:
 		writeError(w, http.StatusInternalServerError, err.Error())

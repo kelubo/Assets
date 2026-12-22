@@ -13,6 +13,9 @@ var ErrLocked = errors.New("码值已建档锁定，不可修改")
 // ErrInUse 码值已被资产引用，不可删除。
 var ErrInUse = errors.New("码值已被资产引用，不可删除")
 
+// ErrHasChildren 树节点有子节点，不可删除。
+var ErrHasChildren = errors.New("该节点有子节点，请先删除子节点")
+
 // Company 公司码值。
 type Company struct {
 	ID          int64  `json:"id"`
@@ -41,40 +44,40 @@ type Grade struct {
 
 // Asset 资产主表记录。
 type Asset struct {
-	ID               int64   `json:"id"`
-	AssetCode        string  `json:"asset_code"`
-	CompanyCode      string  `json:"company_code"`
-	CategoryCode     string  `json:"category_code"`
-	SeqNo            int     `json:"seq_no"`
-	GradeCode        string  `json:"grade_code"`
-	SecretLevel      *string `json:"secret_level"`
-	AssetName        string  `json:"asset_name"`
-	Model            *string `json:"model"`
-	Vendor           *string `json:"vendor"`
+	ID                int64   `json:"id"`
+	AssetCode         string  `json:"asset_code"`
+	CompanyCode       string  `json:"company_code"`
+	CategoryCode      string  `json:"category_code"`
+	SeqNo             int     `json:"seq_no"`
+	GradeCode         string  `json:"grade_code"`
+	SecretLevel       *string `json:"secret_level"`
+	AssetName         string  `json:"asset_name"`
+	Model             *string `json:"model"`
+	Vendor            *string `json:"vendor"`
 	ResponsiblePerson *string `json:"responsible_person"`
-	Department       *string `json:"department"`
-	UsageStatus      string  `json:"usage_status"`
-	ScrapReason      *string `json:"scrap_reason"`
-	ScrapDate        *string `json:"scrap_date"`
-	SerialNumber     *string `json:"serial_number"`
-	Location         *string `json:"location"`
-	Remark           *string `json:"remark"`
+	Department        *string `json:"department"`
+	UsageStatus       string  `json:"usage_status"`
+	ScrapReason       *string `json:"scrap_reason"`
+	ScrapDate         *string `json:"scrap_date"`
+	SerialNumber      *string `json:"serial_number"`
+	Location          *string `json:"location"`
+	Remark            *string `json:"remark"`
 }
 
 // NewAssetInput 新增资产入参。编号由生成器产生，不由调用方提供。
 type NewAssetInput struct {
-	CompanyCode      string
-	CategoryCode     string
-	GradeCode        string
-	SecretLevel      string
-	AssetName        string
-	Model            string
-	Vendor           string
+	CompanyCode       string
+	CategoryCode      string
+	GradeCode         string
+	SecretLevel       string
+	AssetName         string
+	Model             string
+	Vendor            string
 	ResponsiblePerson string
-	Department       string
-	SerialNumber     string
-	Location         string
-	Remark           string
+	Department        string
+	SerialNumber      string
+	Location          string
+	Remark            string
 }
 
 // ListCompanies 列出全部公司码值。

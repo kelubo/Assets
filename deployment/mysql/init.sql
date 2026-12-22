@@ -144,7 +144,40 @@ INSERT INTO `asset_grade` (`grade_code`, `grade_name`, `need_secret_level`) VALU
   ('02', '内部工作', 0),
   ('03', '涉密专用', 1);
 
--- 7. 资产变更审计（台账字段变更记录，谁/何时/改了什么）
+-- 7. 物理放置地点码值表（方案A：受控码值，取代自由文本）
+--    地点是可变台账属性，不进编号；code_locked 防已引用地点改名失配。
+CREATE TABLE IF NOT EXISTS `asset_location` (
+  `id`            BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `location_code` VARCHAR(20)  NOT NULL COMMENT '地点码（短码，如 R907 / JIFANG / CK）',
+  `location_name` VARCHAR(100) NOT NULL COMMENT '地点显示名（如 房间907 / 机房 / 仓库）',
+  `sort_order`    INT          NOT NULL DEFAULT 0 COMMENT '排序序号',
+  `code_locked`   TINYINT      NOT NULL DEFAULT 0 COMMENT '锁定标记：已引用的地点改名会失配，锁定后不可改',
+  `created_at`    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_location_code` (`location_code`),
+  UNIQUE KEY `uk_location_name` (`location_name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='物理放置地点码值表';
+
+-- 8. 厂商/型号四级码值树（单表 parent_id 树形）
+--    厂商→产品线→系列→型号；型号可直接挂产品线（最多四级）。
+--    业务表 asset 只存厂商名+型号名，产品线/系列仅做筛选助手。
+CREATE TABLE IF NOT EXISTS `asset_vendor_model` (
+  `id`          BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `node_type`   VARCHAR(20)  NOT NULL COMMENT '节点类型：vendor/product_line/series/model',
+  `node_name`   VARCHAR(100) NOT NULL COMMENT '节点名称',
+  `parent_id`   BIGINT       NOT NULL DEFAULT 0 COMMENT '父节点ID，一级厂商为 0',
+  `sort_order`  INT          NOT NULL DEFAULT 0 COMMENT '同级排序序号',
+  `code_locked` TINYINT      NOT NULL DEFAULT 0 COMMENT '锁定标记：被资产引用的节点不可改名/删除',
+  `created_at`  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_parent_name` (`parent_id`, `node_name`),
+  KEY `idx_node_type` (`node_type`),
+  KEY `idx_parent` (`parent_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='厂商型号四级码值树（parent_id 树形）';
+
+-- 9. 资产变更审计（台账字段变更记录，谁/何时/改了什么）
 --    编号/公司码/分类码/密级码建档锁定不进审计；报废走 scrap 接口单独记。
 CREATE TABLE IF NOT EXISTS `asset_change_log` (
   `id`          BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
