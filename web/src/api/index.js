@@ -55,9 +55,25 @@ export const api = {
 
   listGrades: () => http.get('/grades'),
 
+  listLocations: () => http.get('/locations'),
+  createLocation: (data) => http.post('/locations', data),
+  updateLocation: (id, data) => http.put('/locations/' + id, data),
+  deleteLocation: (id) => http.delete('/locations/' + id),
+  lockLocation: (id) => http.post('/locations/' + id + '/lock'),
+
+  listVendorModels: () => http.get('/vendor-models'),
+  createVendorModel: (data) => http.post('/vendor-models', data),
+  updateVendorModel: (id, data) => http.put('/vendor-models/' + id, data),
+  deleteVendorModel: (id) => http.delete('/vendor-models/' + id),
+  lockVendorModel: (id) => http.post('/vendor-models/' + id + '/lock'),
+
   listAssets: (status) => http.get('/assets', { params: status ? { status } : {} }),
+  getAsset: (id) => http.get('/assets/' + id),
+  getAssetByCode: (code) => http.get('/assets/code/' + encodeURIComponent(code)),
   createAsset: (data) => http.post('/assets', data),
+  updateAsset: (id, data) => http.put('/assets/' + id, data),
   scrapAsset: (id, data) => http.post('/assets/' + id + '/scrap', data),
+  listAssetChanges: (code, limit) => http.get('/asset-changes', { params: { code, limit } }),
   previewCode: (data) => http.post('/code/preview', data),
 
   listWarranties: () => http.get('/warranties'),

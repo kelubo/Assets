@@ -15,6 +15,8 @@
         <el-menu-item index="/companies">公司码值</el-menu-item>
         <el-menu-item index="/categories">资产分类</el-menu-item>
         <el-menu-item index="/grades">密级档位</el-menu-item>
+        <el-menu-item index="/locations">放置地点</el-menu-item>
+        <el-menu-item index="/vendor-models">厂商型号</el-menu-item>
       </el-menu>
     </el-aside>
     <el-container>

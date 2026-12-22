@@ -121,6 +121,22 @@ func (s *Store) UpdateVendorModelNode(id int64, name string, sortOrder int) erro
 	return tx.Commit()
 }
 
+// LockVendorModelNode 锁定树节点（不可再改名/删除）。
+func (s *Store) LockVendorModelNode(id int64) error {
+	res, err := s.DB.Exec("UPDATE asset_vendor_model SET code_locked=1 WHERE id=?", id)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("节点不存在")
+	}
+	return nil
+}
+
 // DeleteVendorModelNode 删除树节点。已锁定/有子节点/已被资产引用则拒绝。
 func (s *Store) DeleteVendorModelNode(id int64) error {
 	tx, err := s.DB.Begin()

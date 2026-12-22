@@ -368,6 +368,25 @@ func (s *Server) handleLocations(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLocationByID(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(r.URL.Path, "/api/v1/locations/")
+	// /locations/{id}/lock 锁定
+	if strings.HasSuffix(rest, "/lock") {
+		id, err := strconv.ParseInt(strings.TrimSuffix(rest, "/lock"), 10, 64)
+		if err != nil || id <= 0 || !allowMethod(w, r, http.MethodPost) {
+			if err == nil && id > 0 {
+				writeError(w, http.StatusMethodNotAllowed, "不支持的方法")
+			} else {
+				writeError(w, http.StatusBadRequest, "非法 ID")
+			}
+			return
+		}
+		if err := s.store.LockLocation(id); err != nil {
+			writeCodeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return
+	}
 	id, ok := parseID(w, r, "/api/v1/locations/")
 	if !ok {
 		return
@@ -433,6 +452,24 @@ func (s *Server) handleVendorModels(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleVendorModelByID(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(r.URL.Path, "/api/v1/vendor-models/")
+	// /vendor-models/{id}/lock 锁定
+	if strings.HasSuffix(rest, "/lock") {
+		id, err := strconv.ParseInt(strings.TrimSuffix(rest, "/lock"), 10, 64)
+		if err != nil || id <= 0 {
+			writeError(w, http.StatusBadRequest, "非法 ID")
+			return
+		}
+		if !allowMethod(w, r, http.MethodPost) {
+			return
+		}
+		if err := s.store.LockVendorModelNode(id); err != nil {
+			writeCodeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return
+	}
 	id, ok := parseID(w, r, "/api/v1/vendor-models/")
 	if !ok {
 		return
