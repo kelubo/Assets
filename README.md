@@ -81,6 +81,8 @@ echo -n '你的明文密码' | ./assetsd -hash-password
 | GET/POST | `/api/v1/assets` | 资产列表（可按 `?status=` 过滤）/新增（自动生成编号） |
 | POST | `/api/v1/assets/{id}/scrap` | 报废（只改状态，不删除） |
 | POST | `/api/v1/code/preview` | 编号预演（不落库、不占号） |
+| GET/POST | `/api/v1/warranties` | 硬件维保台账列表/新增 |
+| GET/PUT/DELETE | `/api/v1/warranties/{id}` | 维保详情/修改/删除 |
 
 除 health / auth status / login 外均需 `Authorization: Bearer <token>`。
 

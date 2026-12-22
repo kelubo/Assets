@@ -28,14 +28,16 @@ auth:
     bind_password: ""
     user_filter: "(uid=%s)"
 
-# 硬件维保（保外）到期告警邮件。未配置时 job 自动跳过发送（不影响台账）。
+# 硬件维保（保外）到期告警邮件。
+# 告警暂不启用：host/from/password 留空，job 会跳过发送（不影响台账 CRUD）。
+# 启用时三项都填，job 到点自动发信；后续接 NOTIFY 后改走 /api/v1/events。
 mail:
-  host: "smtp.qiye.aliyun.com"        # [改] SMTP 主机（阿里企业邮）
+  host: ""                            # [改] 启用时填 SMTP 主机（如 smtp.qiye.aliyun.com）
   port: 465                           # 隐式 TLS
-  from: "CHANGE_ME@company.com"       # [改] 发件人地址
-  password: "CHANGE_ME"               # [改] 发件人密码/授权码（不入库）
+  from: ""                            # [改] 启用时填发件人地址
+  password: ""                        # [改] 启用时填发件人密码/授权码（不入库）
 
-# 定时任务：维保到期每日检查时间。
+# 定时任务：维保到期每日检查时间（即便不发信，job 仍会跑但不产生邮件）。
 job:
   warranty_check_hour: 8
   warranty_check_minute: 30
