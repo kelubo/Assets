@@ -144,6 +144,21 @@ INSERT INTO `asset_grade` (`grade_code`, `grade_name`, `need_secret_level`) VALU
   ('02', '内部工作', 0),
   ('03', '涉密专用', 1);
 
+-- 7. 资产变更审计（台账字段变更记录，谁/何时/改了什么）
+--    编号/公司码/分类码/密级码建档锁定不进审计；报废走 scrap 接口单独记。
+CREATE TABLE IF NOT EXISTS `asset_change_log` (
+  `id`          BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `asset_code`  VARCHAR(64)  NOT NULL COMMENT '固定资产编号（关联 asset.asset_code）',
+  `field_name`  VARCHAR(50)  NOT NULL COMMENT '变更字段名（JSON 键名）',
+  `old_value`   VARCHAR(500) DEFAULT NULL COMMENT '变更前值',
+  `new_value`   VARCHAR(500) DEFAULT NULL COMMENT '变更后值',
+  `operator`    VARCHAR(100) DEFAULT NULL COMMENT '操作人（登录用户名；未启用认证时为 system）',
+  `change_time` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '变更时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_acl_asset_code` (`asset_code`),
+  KEY `idx_acl_time` (`change_time`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='资产台账变更审计';
+
 -- =============================================================
 -- 可选：数据库层强制"编号永不删除"（落实业务铁律）
 -- 执行后任何 DELETE FROM asset 都会被拒绝；测试期可暂不执行本段。

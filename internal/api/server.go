@@ -70,7 +70,9 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("/api/v1/categories/", guard(http.HandlerFunc(s.handleCategoryByID)))
 	mux.Handle("/api/v1/grades", guard(http.HandlerFunc(s.handleGrades)))
 	mux.Handle("/api/v1/assets", guard(http.HandlerFunc(s.handleAssets)))
+	mux.Handle("/api/v1/assets/code/", guard(http.HandlerFunc(s.handleAssetByCode)))
 	mux.Handle("/api/v1/assets/", guard(http.HandlerFunc(s.handleAssetByID)))
+	mux.Handle("/api/v1/asset-changes", guard(http.HandlerFunc(s.handleAssetChanges)))
 	mux.Handle("/api/v1/code/preview", guard(http.HandlerFunc(s.handleCodePreview)))
 
 	mux.Handle("/api/v1/warranties", guard(http.HandlerFunc(s.handleWarranties)))
@@ -412,15 +414,37 @@ func (s *Server) handleAssets(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleAssetByID 仅处理 /api/v1/assets/{id}/scrap 报废动作。资产不提供删除。
+// handleAssetByCode GET /api/v1/assets/code/{code} 按编号查单条台账。
+// CMDB 等外部系统按编号实时读责任人/部门/位置/名称/厂商/型号/使用情况等回显。
+func (s *Server) handleAssetByCode(w http.ResponseWriter, r *http.Request) {
+	if !allowMethod(w, r, http.MethodGet) {
+		return
+	}
+	code := strings.TrimPrefix(r.URL.Path, "/api/v1/assets/code/")
+	code = strings.TrimSpace(code)
+	if code == "" {
+		writeError(w, http.StatusBadRequest, "资产编号不能为空")
+		return
+	}
+	a, err := s.store.GetAssetByCode(code)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			writeError(w, http.StatusNotFound, "编号不存在")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, a)
+}
+
+// handleAssetByID 处理 /api/v1/assets/{id}（GET 详情 / PUT 变更）与
+// /api/v1/assets/{id}/scrap（POST 报废）。资产不提供删除。
 func (s *Server) handleAssetByID(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/api/v1/assets/")
 	parts := strings.Split(strings.Trim(rest, "/"), "/")
-	if len(parts) != 2 || parts[1] != "scrap" {
+	if len(parts) == 0 || parts[0] == "" {
 		writeError(w, http.StatusNotFound, "不支持的路径")
-		return
-	}
-	if !allowMethod(w, r, http.MethodPost) {
 		return
 	}
 	id, err := strconv.ParseInt(parts[0], 10, 64)
@@ -428,6 +452,54 @@ func (s *Server) handleAssetByID(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "非法资产 ID")
 		return
 	}
+
+	// /assets/{id}/scrap 报废动作
+	if len(parts) == 2 {
+		if parts[1] != "scrap" {
+			writeError(w, http.StatusNotFound, "不支持的路径")
+			return
+		}
+		if !allowMethod(w, r, http.MethodPost) {
+			return
+		}
+		s.scrapAsset(w, r, id)
+		return
+	}
+	if len(parts) != 1 {
+		writeError(w, http.StatusNotFound, "不支持的路径")
+		return
+	}
+
+	// /assets/{id} 详情 / 变更
+	switch r.Method {
+	case http.MethodGet:
+		a, err := s.store.GetAssetByID(id)
+		if err != nil {
+			if err == sql.ErrNoRows {
+				writeError(w, http.StatusNotFound, "资产不存在")
+				return
+			}
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, a)
+	case http.MethodPut:
+		var req map[string]*string
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "请求格式错误")
+			return
+		}
+		if err := s.store.UpdateAsset(id, req, currentUser(r)); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "不支持的方法")
+	}
+}
+
+func (s *Server) scrapAsset(w http.ResponseWriter, r *http.Request, id int64) {
 	var req struct {
 		ScrapReason string `json:"scrap_reason"`
 		ScrapDate   string `json:"scrap_date"`
@@ -441,6 +513,28 @@ func (s *Server) handleAssetByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// currentUser 取当前登录用户名；未启用认证时记 system。
+func currentUser(r *http.Request) string {
+	if username, ok := r.Context().Value(authContextKey{}).(string); ok && username != "" {
+		return username
+	}
+	return "system"
+}
+
+// handleAssetChanges GET /api/v1/asset-changes?code={code}&limit={n} 查资产变更审计。
+func (s *Server) handleAssetChanges(w http.ResponseWriter, r *http.Request) {
+	if !allowMethod(w, r, http.MethodGet) {
+		return
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	list, err := s.store.ListChangeLogs(r.URL.Query().Get("code"), limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
 }
 
 // handleCodePreview 仅预演编号（不落库、不占号），用于界面验证规则。
